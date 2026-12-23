@@ -1,0 +1,225 @@
+import bcrypt from "bcryptjs";
+import { LOGIN_OTP_TTL_MS } from "../../config/auth.js";
+import { generateUniqueCode } from "../../app/helpers/generateCode.js";
+import { UserRepository } from "../../repositories/UserRepository.js";
+import { AppError } from "../../utils/AppError.js";
+import { DuplicateKeyError } from "../../utils/DuplicateKeyError.js";
+import { omitPrivateFields } from "../../utils/sanitizeUser.js";
+import { assertEmail, assertPassword, assertString } from "../../utils/validators.js";
+import { sendMail } from "../MailService.js";
+import { SecurityLogService } from "../SecurityLogService.js";
+import { getLoginAlertTemplate } from "../TemplateEmail.js";
+import { OtpService } from "./OtpService.js";
+import { TokenService } from "./TokenService.js";
+
+const hasText = (value) => typeof value === "string" && value.trim().length > 0;
+
+// Lấy người dùng theo id hoặc ném lỗi 404
+const getUserOrFail = async (userId) => {
+  const user = await UserRepository.findById(userId);
+  if (!user) throw new AppError(404, "User not found");
+  return user;
+};
+
+// Gửi email cảnh báo đăng nhập, không chờ kết quả và bỏ qua lỗi gửi
+const sendLoginAlertEmail = (meta, toEmail) => {
+  const userAgent = meta.userAgent || "Unknown device";
+  const loginTime = new Date().toLocaleString();
+  const html = getLoginAlertTemplate(loginTime, meta.forwardedIp, userAgent);
+  sendMail(toEmail, "🔐 Login Alert - Your account was accessed", html).catch(() => {});
+};
+
+// Ghi sự kiện đăng nhập thất bại, user rỗng khi email không tồn tại
+const logFailedLogin = (email, user, meta, reason) =>
+  SecurityLogService.record({
+    eventType: "login_failed",
+    userId: user ? user._id : null,
+    email: user ? user.email : email,
+    meta,
+    severity: "warning",
+    success: false,
+    metadata: { reason },
+  });
+
+// Đăng nhập cần OTP khi bật 2FA, hoặc bật xác minh thiết bị mà thiết bị chưa được tin cậy
+const needsOtp = (user, deviceId) => {
+  const isTrusted =
+    hasText(deviceId) && Array.isArray(user.trustedDevices) && user.trustedDevices.includes(deviceId);
+  return Boolean(user.is2FAEnabled) || (Boolean(user.isDeviceVerificationEnabled) && !isTrusted);
+};
+
+// Chỉ ghi nhớ thiết bị khi bật xác minh thiết bị và client gửi deviceId
+const getTrustedDeviceId = (user, deviceId) =>
+  user.isDeviceVerificationEnabled && hasText(deviceId) ? deviceId : null;
+
+// Hoàn tất đăng nhập: cập nhật người dùng, tạo token và dựng dữ liệu trả về cho client
+const completeLogin = async (user, { deviceId, clearOtp, notifications }) => {
+  const isFirstLogin = user.isFirstLogin;
+  const updated = await UserRepository.applyLoginSuccess(
+    user._id,
+    {
+      clearOtp,
+      trustDeviceId: clearOtp ? getTrustedDeviceId(user, deviceId) : null,
+      markFirstLoginDone: isFirstLogin,
+    },
+    { notifications },
+  );
+
+  return {
+    updated,
+    isFirstLogin,
+    refreshToken: TokenService.generateRefreshToken(updated),
+    data: {
+      ...omitPrivateFields(updated),
+      accessToken: TokenService.generateAccessToken(updated),
+      isFirstLogin,
+    },
+  };
+};
+
+// Tạo OTP đăng nhập, gửi email (không chờ) và trả thông tin để client hiện bước nhập mã
+const startOtpChallenge = async (user) => {
+  const { code, expiresAt } = await OtpService.issue(user._id, LOGIN_OTP_TTL_MS);
+  OtpService.send(user.email, "Your Login Verification Code", code).catch((error) => {
+    console.error("Failed to send OTP email:", error);
+  });
+  return {
+    requires2FA: true,
+    message: "Verification code sent to your email",
+    email: user.email,
+    expiresAt,
+  };
+};
+
+// Nghiệp vụ xác thực: đăng ký, đăng nhập, OTP, làm mới token, đổi mật khẩu
+export const AuthService = {
+  // Đăng ký tài khoản mới, trả về mã người dùng
+  async register({ email, password, username }) {
+    assertEmail(email);
+    assertString(username, "Username is required");
+    assertPassword(password);
+
+    if (await UserRepository.existsByEmail(email)) {
+      throw new AppError(400, "Email has been used");
+    }
+    const hash = await bcrypt.hash(password, await bcrypt.genSalt(10));
+    const code = await generateUniqueCode();
+    try {
+      const user = await UserRepository.create({ email, username, password: hash, code });
+      return { code: user.code };
+    } catch (error) {
+      if (error instanceof DuplicateKeyError && error.field === "email") {
+        throw new AppError(400, "Email has been used");
+      }
+      if (error instanceof DuplicateKeyError && error.field === "username") {
+        throw new AppError(400, "Username has been used");
+      }
+      throw error;
+    }
+  },
+
+  // Đăng nhập: kiểm tra mật khẩu, yêu cầu hoặc kiểm tra OTP nếu cần, rồi tạo phiên
+  async login({ email, password, otp, deviceId, meta }) {
+    assertString(email, "Email and password are required");
+    assertString(password, "Email and password are required");
+
+    const user = await UserRepository.findByEmail(email, { notifications: true });
+    if (!user) {
+      await logFailedLogin(email, null, meta, "User not found");
+      throw new AppError(400, "User not found");
+    }
+    if (!(await bcrypt.compare(password, user.password))) {
+      await logFailedLogin(email, user, meta, "Invalid password");
+      throw new AppError(400, "Password is incorrect");
+    }
+
+    const requiresOtp = needsOtp(user, deviceId);
+    if (requiresOtp) {
+      if (!otp) return startOtpChallenge(user);
+      await OtpService.assertLoginOtp(user, otp);
+    }
+
+    const session = await completeLogin(user, { deviceId, clearOtp: requiresOtp, notifications: true });
+    if (session.updated.isLoginAlertEnabled) sendLoginAlertEmail(meta, session.updated.email);
+    await SecurityLogService.record({
+      eventType: "login_success",
+      userId: user._id,
+      email: user.email,
+      meta,
+      severity: "info",
+      success: true,
+      metadata: { firstLogin: session.isFirstLogin },
+    });
+    return { requires2FA: false, refreshToken: session.refreshToken, data: session.data };
+  },
+
+  // Hoàn tất đăng nhập bằng mã OTP đã nhận qua email
+  async checkOtp({ email, otp, deviceId, meta }) {
+    assertString(email, "Email and OTP are required");
+    assertString(otp, "Email and OTP are required");
+
+    const user = await UserRepository.findByEmail(email);
+    if (!user) throw new AppError(404, "User not found");
+    await OtpService.assertLoginOtp(user, otp);
+
+    const session = await completeLogin(user, { deviceId, clearOtp: true, notifications: false });
+    if (session.updated.isLoginAlertEnabled) sendLoginAlertEmail(meta, session.updated.email);
+    return { refreshToken: session.refreshToken, data: session.data };
+  },
+
+  // Gửi lại OTP, chỉ dùng được khi tài khoản bật 2FA
+  async resendOtp(email) {
+    assertString(email, "Email is required");
+    const user = await UserRepository.findByEmail(email);
+    if (!user) throw new AppError(404, "User not found");
+    if (!user.is2FAEnabled) {
+      throw new AppError(400, "Two-Factor Authentication is not enabled for this account");
+    }
+
+    const { code, expiresAt } = await OtpService.issue(user._id, LOGIN_OTP_TTL_MS);
+    await OtpService.send(user.email, "Your New Login Verification Code", code, true);
+    return { expiresAt };
+  },
+
+  // Cấp access token và refresh token mới từ refresh token trong cookie
+  refresh(refreshToken) {
+    if (!refreshToken) throw new AppError(401, "You're not authenticated");
+
+    let payload;
+    try {
+      payload = TokenService.verifyRefreshToken(refreshToken);
+    } catch {
+      throw new AppError(401, "Refreshtoken is invalid");
+    }
+    return {
+      accessToken: TokenService.generateAccessToken(payload),
+      refreshToken: TokenService.generateRefreshToken(payload),
+    };
+  },
+
+  // Đăng xuất: chỉ kiểm tra có người dùng, việc xóa cookie do controller làm
+  logout(userId) {
+    if (!userId) throw new AppError(400, "User not found");
+  },
+
+  // Đổi mật khẩu sau khi kiểm tra mật khẩu cũ và ghi sự kiện bảo mật
+  async changePassword({ userId, oldPassword, newPassword, meta }) {
+    assertString(oldPassword, "Old password and new password are required");
+    assertString(newPassword, "Old password and new password are required");
+    assertPassword(newPassword, "New password");
+    const user = await getUserOrFail(userId);
+    if (!(await bcrypt.compare(oldPassword, user.password))) {
+      throw new AppError(401, "Current password is incorrect");
+    }
+
+    const hashed = await bcrypt.hash(newPassword, await bcrypt.genSalt(10));
+    await UserRepository.updatePassword(user._id, hashed);
+    await SecurityLogService.record({
+      eventType: "password_changed",
+      userId: user._id,
+      email: user.email,
+      meta,
+      success: true,
+    });
+  },
+};

@@ -1,0 +1,306 @@
+import UserModel from "../app/models/UserModel.js";
+import { DuplicateKeyError } from "../utils/DuplicateKeyError.js";
+
+// Cấu hình populate thông báo kèm người gửi, dùng khi đăng nhập
+const NOTIFICATIONS_POPULATE = {
+  path: "notifications",
+  populate: [{ path: "sender", select: "_id username avatar" }],
+};
+
+// Đổi document Mongoose thành object thuần, giữ nguyên giá trị mặc định của schema
+const toPlain = (doc) => (doc ? doc.toObject() : null);
+
+// Gắn populate thông báo vào query khi được yêu cầu
+const withNotifications = (query, enabled) =>
+  enabled ? query.populate(NOTIFICATIONS_POPULATE) : query;
+
+// Dịch các thay đổi theo ý nghĩa nghiệp vụ sang câu lệnh cập nhật của Mongo
+const buildLoginUpdate = ({ clearOtp, trustDeviceId, markFirstLoginDone }) => {
+  const update = {};
+  if (clearOtp) update.$unset = { tempOTP: "", otpExpiresAt: "" };
+  if (trustDeviceId) update.$addToSet = { trustedDevices: trustDeviceId };
+  if (markFirstLoginDone || clearOtp) {
+    update.$set = {
+      ...(markFirstLoginDone && { isFirstLogin: false }),
+      ...(clearOtp && { otpAttempts: 0 }),
+    };
+  }
+  return update;
+};
+
+// Tạo điều kiện tìm kiếm theo từ khóa trong tên hoặc email, không phân biệt hoa thường
+const keywordFilter = (keyword) => ({
+  $or: [
+    { username: { $regex: keyword, $options: "i" } },
+    { email: { $regex: keyword, $options: "i" } },
+  ],
+});
+
+// Dựng điều kiện lọc cho danh sách người dùng của admin
+const buildAdminQuery = ({ search, status, role }) => {
+  const query = {};
+  if (search) Object.assign(query, keywordFilter(search));
+  if (status) query.status = status;
+  if (role) query.role = role;
+  return query;
+};
+
+// Các trường hồ sơ trả về cho chính người dùng, không có thông tin nhạy cảm
+const PROFILE_FIELDS =
+  "_id email username code avatar location slogan status role is2FAEnabled isDeviceVerificationEnabled isLoginAlertEnabled preferences lastSeenAt createdAt updatedAt";
+const PROFILE_KEYS = PROFILE_FIELDS.split(" ");
+
+// Giữ lại đúng các khóa cho phép, phòng khi giá trị mặc định của schema thêm trường khác vào
+const pickKeys = (object, keys) =>
+  Object.fromEntries(keys.filter((key) => key in object).map((key) => [key, object[key]]));
+
+// Cập nhật theo id và trả về bản mới, null nếu không có người dùng
+const updateAndReturn = async (id, update, options = {}) =>
+  toPlain(await UserModel.findByIdAndUpdate(id, update, { new: true, ...options }));
+
+// Truy cập dữ liệu người dùng, mọi chi tiết Mongoose của collection này nằm ở đây
+export const UserRepository = {
+  // Tìm người dùng theo email, có thể kèm danh sách thông báo đã populate
+  async findByEmail(email, { notifications = false } = {}) {
+    return toPlain(await withNotifications(UserModel.findOne({ email }), notifications));
+  },
+
+  // Tìm người dùng theo id
+  async findById(id) {
+    return toPlain(await UserModel.findById(id));
+  },
+
+  // Kiểm tra email đã có người dùng hay chưa
+  async existsByEmail(email) {
+    return Boolean(await UserModel.findOne({ email }).select("_id").lean());
+  },
+
+  // Kiểm tra mã người dùng đã tồn tại hay chưa
+  async existsByCode(code) {
+    return Boolean(await UserModel.findOne({ code }).select("_id").lean());
+  },
+
+  // Tạo người dùng mới từ dữ liệu đã chuẩn bị
+  async create(data) {
+    const user = new UserModel(data);
+    try {
+      await user.save();
+    } catch (error) {
+      if (error.code === 11000) throw new DuplicateKeyError(Object.keys(error.keyPattern ?? {})[0]);
+      throw error;
+    }
+    return toPlain(user);
+  },
+
+  // Lưu mã OTP tạm và thời điểm hết hạn
+  async saveOtp(id, { code, expiresAt }) {
+    await UserModel.updateOne(
+      { _id: id },
+      { tempOTP: code, otpExpiresAt: expiresAt, otpAttempts: 0 },
+    );
+  },
+
+  // Tăng số lần nhập sai OTP đăng nhập
+  async incrementOtpAttempts(id) {
+    await UserModel.updateOne({ _id: id }, { $inc: { otpAttempts: 1 } });
+  },
+
+  // Lưu mã băm của OTP đặt lại mật khẩu cùng hạn dùng và đặt lại số lần thử
+  async saveResetOtp(id, { hash, expiresAt }) {
+    await UserModel.updateOne(
+      { _id: id },
+      {
+        resetPasswordOtpHash: hash,
+        resetPasswordOtpExpiresAt: expiresAt,
+        resetPasswordOtpAttempts: 0,
+      },
+    );
+  },
+
+  // Tăng số lần nhập sai OTP đặt lại mật khẩu
+  async incrementResetOtpAttempts(id) {
+    await UserModel.updateOne({ _id: id }, { $inc: { resetPasswordOtpAttempts: 1 } });
+  },
+
+  // Đặt mật khẩu mới và xóa toàn bộ dữ liệu OTP đặt lại mật khẩu
+  async completePasswordReset(id, hashedPassword) {
+    await UserModel.updateOne(
+      { _id: id },
+      {
+        password: hashedPassword,
+        resetPasswordOtpHash: null,
+        resetPasswordOtpExpiresAt: null,
+        resetPasswordOtpAttempts: 0,
+      },
+    );
+  },
+
+  // Áp dụng thay đổi sau khi đăng nhập thành công rồi trả về người dùng mới nhất
+  async applyLoginSuccess(id, patch, { notifications = false } = {}) {
+    const update = buildLoginUpdate(patch);
+    const query = Object.keys(update).length
+      ? UserModel.findByIdAndUpdate(id, update, { new: true })
+      : UserModel.findById(id);
+    return toPlain(await withNotifications(query, notifications));
+  },
+
+  // Đặt mật khẩu mới (đã băm)
+  async updatePassword(id, hashedPassword) {
+    await UserModel.updateOne({ _id: id }, { password: hashedPassword });
+  },
+
+  // Bật 2FA và xóa OTP tạm
+  async enableTwoFactor(id) {
+    await UserModel.updateOne(
+      { _id: id },
+      { is2FAEnabled: true, tempOTP: null, otpExpiresAt: null, otpAttempts: 0 },
+    );
+  },
+
+  // Tắt 2FA và xóa OTP tạm
+  async disableTwoFactor(id) {
+    await UserModel.updateOne(
+      { _id: id },
+      { is2FAEnabled: false, tempOTP: null, otpExpiresAt: null, otpAttempts: 0 },
+    );
+  },
+
+  // Kiểm tra người dùng có tồn tại theo id
+  async existsById(id) {
+    return Boolean(await UserModel.exists({ _id: id }));
+  },
+
+  // Lấy hồ sơ của chính người dùng, chỉ gồm các trường an toàn
+  async findProfileById(id) {
+    const user = toPlain(await UserModel.findById(id).select(PROFILE_FIELDS));
+    return user && pickKeys(user, PROFILE_KEYS);
+  },
+
+  // Lấy người dùng cùng danh sách bạn bè đã populate vài trường cơ bản
+  async findByIdWithContacts(id) {
+    return toPlain(
+      await UserModel.findById(id).populate({
+        path: "contacts",
+        select: "_id status username avatar",
+      }),
+    );
+  },
+
+  // Lấy id và danh sách id bạn bè
+  async findContactIds(id) {
+    return toPlain(await UserModel.findById(id).select("_id contacts"));
+  },
+
+  // Lấy mã kết bạn của người dùng
+  async findCodeById(id) {
+    return toPlain(await UserModel.findById(id).select("code"));
+  },
+
+  // Cập nhật tên, vị trí, giới thiệu và kiểm tra dữ liệu theo schema
+  updateProfile(id, { username, location, slogan }) {
+    return updateAndReturn(id, { username, location, slogan }, { runValidators: true });
+  },
+
+  // Đổi trạng thái hiện diện và kiểm tra giá trị theo schema
+  updateStatus(id, status) {
+    return updateAndReturn(id, { status }, { runValidators: true });
+  },
+
+  // Đổi ảnh đại diện
+  updateAvatar(id, avatar) {
+    return updateAndReturn(id, { avatar }, { runValidators: true });
+  },
+
+  // Kiểm tra người dùng có đang chặn người kia hay không
+  async isBlocking(id, targetId) {
+    return Boolean(await UserModel.exists({ _id: id, blockedUsers: targetId }));
+  },
+
+  // Thêm người vào danh sách chặn
+  async blockUser(id, targetId) {
+    await UserModel.updateOne({ _id: id }, { $addToSet: { blockedUsers: targetId } });
+  },
+
+  // Gỡ người khỏi danh sách chặn
+  async unblockUser(id, targetId) {
+    await UserModel.updateOne({ _id: id }, { $pull: { blockedUsers: targetId } });
+  },
+
+  // Bật hoặc tắt 2FA, khi tắt thì xóa luôn OTP tạm
+  setTwoFactorEnabled(id, enabled) {
+    const update = enabled
+      ? { $set: { is2FAEnabled: true } }
+      : { $set: { is2FAEnabled: false }, $unset: { tempOTP: "", otpExpiresAt: "" } };
+    return updateAndReturn(id, update);
+  },
+
+  // Bật hoặc tắt xác minh thiết bị
+  setDeviceVerification(id, enabled) {
+    return updateAndReturn(id, { $set: { isDeviceVerificationEnabled: enabled } });
+  },
+
+  // Bật hoặc tắt cảnh báo đăng nhập
+  setLoginAlert(id, enabled) {
+    return updateAndReturn(id, { $set: { isLoginAlertEnabled: enabled } });
+  },
+
+  // Tìm người dùng khác theo từ khóa, trả về tối đa limit kết quả với vài trường công khai
+  searchByKeyword(excludeId, keyword, limit) {
+    const query = { _id: { $ne: excludeId } };
+    if (keyword) Object.assign(query, keywordFilter(keyword));
+    return UserModel.find(query).select("_id username email avatar code").limit(limit).lean();
+  },
+
+  // Thêm token FCM nếu chưa có, trả về false khi không có người dùng
+  async addFcmToken(id, token) {
+    const result = await UserModel.updateOne({ _id: id }, { $addToSet: { fcmTokens: token } });
+    return result.matchedCount > 0;
+  },
+
+  // Lấy toàn bộ người dùng, mới tạo trước, dùng để xuất file
+  async findAllNewestFirst() {
+    const users = await UserModel.find({}).sort({ createdAt: -1 });
+    return users.map((user) => user.toObject());
+  },
+
+  // Tìm kiếm cho admin theo từ khóa, bỏ mật khẩu
+  async searchForAdmin(keyword, limit) {
+    const query = keyword ? keywordFilter(keyword) : {};
+    const users = await UserModel.find(query).select("-password").limit(limit);
+    return users.map((user) => user.toObject());
+  },
+
+  // Lấy chi tiết người dùng cho admin, bỏ mật khẩu, không áp giá trị mặc định
+  findDetailsById(id) {
+    return UserModel.findById(id).select("-password").lean();
+  },
+
+  // Lấy một trang người dùng cho admin theo bộ lọc, mới tạo trước
+  async listForAdmin(filters, { skip, limit }) {
+    const users = await UserModel.find(buildAdminQuery(filters))
+      .select("-password")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
+    return users.map((user) => user.toObject());
+  },
+
+  // Đếm số người dùng khớp bộ lọc của admin
+  countForAdmin(filters) {
+    return UserModel.countDocuments(buildAdminQuery(filters));
+  },
+
+  // Cập nhật người dùng theo id cho admin, trả về bản mới không có mật khẩu
+  async updateByAdmin(id, data) {
+    const user = await UserModel.findByIdAndUpdate(id, data, {
+      new: true,
+      runValidators: true,
+    }).select("-password");
+    return toPlain(user);
+  },
+
+  // Xóa người dùng theo id, trả về true nếu có xóa
+  async deleteById(id) {
+    return Boolean(await UserModel.findByIdAndDelete(id));
+  },
+};

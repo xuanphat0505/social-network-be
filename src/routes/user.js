@@ -1,10 +1,9 @@
 import express from "express";
 import {
+  getMe,
   updateInfo,
   changeStatus,
   updateAvatar,
-  forgetPassword,
-  resetPassword,
   getAvailableFriends,
   getReceiverFriend,
   getCodeFromUser,
@@ -12,6 +11,10 @@ import {
   toggle2FA,
   toggleDeviceVerification,
   toggleLoginAlert,
+  searchUsers,
+  updateFCMToken,
+} from "../app/controllers/UserController.js";
+import {
   exportUsers,
   searchUsersAdmin,
   getUsers,
@@ -20,9 +23,7 @@ import {
   deleteUser,
   getUserDetails,
   sendUserWarning,
-  searchUsers,
-  updateFCMToken,
-} from "../app/controllers/UserController.js";
+} from "../app/controllers/AdminUserController.js";
 import {
   getPreferences,
   updatePreferences,
@@ -32,9 +33,8 @@ import { upload, avatarUpload } from "../middlewares/upload.js";
 
 const router = express.Router();
 
+router.get("/me", verifyToken, getMe);
 router.get("/friends", verifyToken, getAvailableFriends);
-router.post("/forget-password", forgetPassword);
-router.post("/reset-password", resetPassword);
 router.put("/change", verifyToken, changeStatus);
 router.post("/toggle2fa", verifyToken, toggle2FA);
 router.post(

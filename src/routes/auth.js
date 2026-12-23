@@ -7,6 +7,8 @@ import {
   logout,
   checkOTP,
   resendOTP,
+  forgotPassword,
+  resetPassword,
   changePassword,
   enable2FA,
   verify2FA,
@@ -22,6 +24,8 @@ router.post("/refreshToken", refreshToken);
 router.post("/logout", verifyToken, logout);
 router.post("/check-otp", checkOTP);
 router.post("/resend-otp", resendOTP);
+router.post("/forgot-password", forgotPassword);
+router.post("/reset-password", resetPassword);
 
 // Password & 2FA Management
 router.post("/changePassword", verifyToken, changePassword);

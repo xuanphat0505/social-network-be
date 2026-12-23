@@ -1,21 +1,8 @@
-import SecurityEventModel from "../models/SecurityEventModel.js";
+import { SecurityEventRepository } from "../../repositories/SecurityEventRepository.js";
 
-/**
- * Log a security event
- * @param {Object} eventData - Event data
- * @param {string} eventData.eventType - Type of security event
- * @param {string} eventData.userId - User ID (optional)
- * @param {string} eventData.email - Email (optional, for failed logins)
- * @param {string} eventData.ipAddress - IP address
- * @param {string} eventData.userAgent - User agent string
- * @param {Object} eventData.location - Geographic location data
- * @param {string} eventData.severity - Severity level (info/warning/critical)
- * @param {Object} eventData.metadata - Additional metadata
- * @param {boolean} eventData.success - Whether the event was successful
- */
 export const logSecurityEvent = async (eventData) => {
   try {
-    const event = new SecurityEventModel({
+    return await SecurityEventRepository.create({
       eventType: eventData.eventType,
       userId: eventData.userId || null,
       email: eventData.email || null,
@@ -26,9 +13,6 @@ export const logSecurityEvent = async (eventData) => {
       metadata: eventData.metadata || {},
       success: eventData.success !== undefined ? eventData.success : true,
     });
-
-    await event.save();
-    return event;
   } catch (error) {
     console.error("Error logging security event:", error);
     // Don't throw - we don't want security logging to break the main flow

@@ -17,6 +17,8 @@ import messageRoutes from "./routes/message.js";
 import dashboardRoutes from "./routes/dashboard.js";
 import adminRoutes from "./routes/admin.js";
 import securityAnalyticsRoutes from "./routes/securityAnalytics.js"; // Added security analytics routes
+import { errorHandler } from "./middlewares/errorHandler.js";
+import { setIo } from "./socket/ioInstance.js";
 
 // Models
 import NotificationModel from "./app/models/NotificationModel.js";
@@ -48,6 +50,7 @@ const onlineUsers = new Map();
 
 // Make io available to our routes
 app.set("io", io);
+setIo(io);
 
 // Socket connection handling
 io.on("connection", (socket) => {
@@ -332,6 +335,9 @@ app.use("/api/v1/dashboard", dashboardRoutes);
 app.use("/api/v1/notifications", notificationRoutes);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/security-analytics", securityAnalyticsRoutes);
+
+// middleware xử lý lỗi dùng chung, phải đặt sau các route
+app.use(errorHandler);
 
 httpServer.listen(port, () => {
   connectDB();

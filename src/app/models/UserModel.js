@@ -78,6 +78,22 @@ const UserSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    otpAttempts: {
+      type: Number,
+      default: 0,
+    },
+    resetPasswordOtpHash: {
+      type: String,
+      default: null,
+    },
+    resetPasswordOtpExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    resetPasswordOtpAttempts: {
+      type: Number,
+      default: 0,
+    },
     isDeviceVerificationEnabled: {
       type: Boolean,
       default: false,

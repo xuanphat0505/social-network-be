@@ -10,6 +10,20 @@ const betweenUsers = (userId, otherId) => ({
 
 // Truy cập dữ liệu tin nhắn, mọi chi tiết Mongoose của collection này nằm ở đây
 export const MessageRepository = {
+  // Tạo tin nhắn cuộc gọi (đã kết thúc hoặc nhỡ) kèm thông tin hai người, trả về object thuần
+  async createCallMessage({ senderId, receiverId, isVideo, status, duration }) {
+    const message = await MessageModel.create({
+      senderId,
+      receiverId,
+      type: "call",
+      content: isVideo ? "Video call" : "Audio call",
+      callData: { isVideo, status, duration },
+    });
+    await message.populate("senderId", "_id username avatar");
+    await message.populate("receiverId", "_id username avatar");
+    return message.toObject();
+  },
+
   // Lấy các tin nhắn có tệp giữa hai người, mới nhất trước
   findFileMessagesBetween(userId, otherId) {
     return MessageModel.find({

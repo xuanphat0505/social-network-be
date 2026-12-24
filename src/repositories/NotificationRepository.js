@@ -13,4 +13,15 @@ export const NotificationRepository = {
     });
     return Boolean(request);
   },
+
+  // Tạo thông báo cuộc gọi nhỡ cho người nhận
+  async createMissedCall({ senderId, receiverId, isVideo }) {
+    const notification = await NotificationModel.create({
+      sender: senderId,
+      receiver: receiverId,
+      type: "missed_call",
+      isVideo,
+    });
+    return notification.toObject();
+  },
 };

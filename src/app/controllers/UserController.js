@@ -39,10 +39,10 @@ export const getReceiverFriend = async (req, res) => {
   return res.status(200).json({ success: true, message: "Get success", data });
 };
 
-// Lấy mã kết bạn của người dùng khác
-export const getCodeFromUser = async (req, res) => {
-  const data = await UserService.getCode(req.user._id, req.params.receiverId);
-  return res.status(200).json({ success: true, message: "Get code successfully", data });
+// Đặt lại mã kết bạn của chính mình
+export const regenerateCode = async (req, res) => {
+  const data = await UserService.regenerateCode(req.user._id);
+  return res.status(200).json({ success: true, message: "Code regenerated successfully", data });
 };
 
 // Chặn hoặc bỏ chặn người dùng; lỗi bất ngờ giữ nguyên dạng phản hồi riêng của endpoint này

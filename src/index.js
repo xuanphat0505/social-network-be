@@ -6,6 +6,7 @@ import cors from "cors";
 import mongoose from "mongoose";
 import { createServer } from "http";
 import { Server } from "socket.io";
+import jwt from "jsonwebtoken";
 
 // import routes
 import authRoutes from "./routes/auth.js";
@@ -52,11 +53,23 @@ const onlineUsers = new Map();
 app.set("io", io);
 setIo(io);
 
+// Chỉ cho kết nối socket có access token hợp lệ, id người dùng lấy từ token chứ không tin dữ liệu client gửi
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (typeof token !== "string") return next(new Error("Unauthorized"));
+  jwt.verify(token, process.env.JWT_ACCESSTOKEN_KEY, (err, payload) => {
+    if (err) return next(new Error("Unauthorized"));
+    socket.data.userId = String(payload._id);
+    next();
+  });
+});
+
 // Socket connection handling
 io.on("connection", (socket) => {
-  socket.on("join", async (userId) => {
+  // Vào phòng riêng của chính mình, tham số client gửi lên bị bỏ qua
+  socket.on("join", async () => {
+    const userId = socket.data.userId;
     console.log("User join room:", userId);
-    if (!userId) return;
 
     socket.join(userId.toString());
     onlineUsers.set(userId.toString(), socket.id);
@@ -86,12 +99,12 @@ io.on("connection", (socket) => {
     console.log("🟢 Online users:", Array.from(onlineUsers.entries()));
   });
 
-  socket.on("typing", ({ senderId, receiverId }) => {
-    socket.to(receiverId.toString()).emit("typing", { senderId });
+  socket.on("typing", ({ receiverId }) => {
+    socket.to(receiverId.toString()).emit("typing", { senderId: socket.data.userId });
   });
 
-  socket.on("stopTyping", ({ senderId, receiverId }) => {
-    socket.to(receiverId.toString()).emit("stopTyping", { senderId });
+  socket.on("stopTyping", ({ receiverId }) => {
+    socket.to(receiverId.toString()).emit("stopTyping", { senderId: socket.data.userId });
   });
 
   // khi user gọi điện

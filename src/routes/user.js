@@ -6,7 +6,7 @@ import {
   updateAvatar,
   getAvailableFriends,
   getReceiverFriend,
-  getCodeFromUser,
+  regenerateCode,
   blockUser,
   toggle2FA,
   toggleDeviceVerification,
@@ -50,7 +50,7 @@ router.put(
   upload.single("avatar"),
   updateAvatar,
 );
-router.get("/code/:receiverId", verifyToken, getCodeFromUser);
+router.post("/code/regenerate", verifyToken, regenerateCode);
 router.get("/receiver/:receiverId", verifyToken, getReceiverFriend);
 router.put("/block/:receiverId", verifyToken, blockUser);
 router.get("/search-users", verifyToken, searchUsers);

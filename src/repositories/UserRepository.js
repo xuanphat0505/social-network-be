@@ -1,5 +1,6 @@
 import UserModel from "../app/models/UserModel.js";
 import { DuplicateKeyError } from "../utils/DuplicateKeyError.js";
+import { escapeRegex } from "../utils/escapeRegex.js";
 
 // Cấu hình populate thông báo kèm người gửi, dùng khi đăng nhập
 const NOTIFICATIONS_POPULATE = {
@@ -31,8 +32,8 @@ const buildLoginUpdate = ({ clearOtp, trustDeviceId, markFirstLoginDone }) => {
 // Tạo điều kiện tìm kiếm theo từ khóa trong tên hoặc email, không phân biệt hoa thường
 const keywordFilter = (keyword) => ({
   $or: [
-    { username: { $regex: keyword, $options: "i" } },
-    { email: { $regex: keyword, $options: "i" } },
+    { username: { $regex: escapeRegex(keyword), $options: "i" } },
+    { email: { $regex: escapeRegex(keyword), $options: "i" } },
   ],
 });
 
@@ -47,7 +48,7 @@ const buildAdminQuery = ({ search, status, role }) => {
 
 // Các trường hồ sơ trả về cho chính người dùng, không có thông tin nhạy cảm
 const PROFILE_FIELDS =
-  "_id email username code avatar location slogan status role is2FAEnabled isDeviceVerificationEnabled isLoginAlertEnabled preferences lastSeenAt createdAt updatedAt";
+  "_id email username code avatar location slogan status role is2FAEnabled isDeviceVerificationEnabled isLoginAlertEnabled preferences lastSeenAt blockedUsers createdAt updatedAt";
 const PROFILE_KEYS = PROFILE_FIELDS.split(" ");
 
 // Giữ lại đúng các khóa cho phép, phòng khi giá trị mặc định của schema thêm trường khác vào
@@ -191,9 +192,15 @@ export const UserRepository = {
     return toPlain(await UserModel.findById(id).select("_id contacts"));
   },
 
-  // Lấy mã kết bạn của người dùng
-  async findCodeById(id) {
-    return toPlain(await UserModel.findById(id).select("code"));
+  // Lấy danh sách id người dùng đang chặn
+  async findBlockedIds(id) {
+    const user = toPlain(await UserModel.findById(id).select("_id blockedUsers"));
+    return user?.blockedUsers ?? [];
+  },
+
+  // Đặt mã kết bạn mới, trả về người dùng sau khi cập nhật
+  updateCode(id, code) {
+    return updateAndReturn(id, { code });
   },
 
   // Cập nhật tên, vị trí, giới thiệu và kiểm tra dữ liệu theo schema
@@ -244,11 +251,16 @@ export const UserRepository = {
     return updateAndReturn(id, { $set: { isLoginAlertEnabled: enabled } });
   },
 
-  // Tìm người dùng khác theo từ khóa, trả về tối đa limit kết quả với vài trường công khai
-  searchByKeyword(excludeId, keyword, limit) {
-    const query = { _id: { $ne: excludeId } };
-    if (keyword) Object.assign(query, keywordFilter(keyword));
-    return UserModel.find(query).select("_id username email avatar code").limit(limit).lean();
+  // Tìm người dùng khác theo tên, bỏ qua người đã chặn mình hoặc bị mình chặn, chỉ trả vài trường công khai
+  searchByUsername(excludeId, blockedIds, keyword, limit) {
+    return UserModel.find({
+      _id: { $nin: [excludeId, ...blockedIds] },
+      blockedUsers: { $ne: excludeId },
+      username: { $regex: escapeRegex(keyword), $options: "i" },
+    })
+      .select("_id username avatar")
+      .limit(limit)
+      .lean();
   },
 
   // Thêm token FCM nếu chưa có, trả về false khi không có người dùng

@@ -24,3 +24,12 @@ export const assertPassword = (value, label = "Password") => {
     throw new AppError(400, `${label} must be at least ${MIN_PASSWORD_LENGTH} characters`);
   }
 };
+
+const OBJECT_ID_PATTERN = /^[a-f\d]{24}$/i;
+
+// Bắt buộc là chuỗi id Mongo hợp lệ, chặn id sai định dạng và object dùng để tấn công truy vấn
+export const assertObjectId = (value, message) => {
+  if (typeof value !== "string" || !OBJECT_ID_PATTERN.test(value)) {
+    throw new AppError(400, message);
+  }
+};

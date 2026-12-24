@@ -2,6 +2,7 @@ import { MessageRepository } from "../repositories/MessageRepository.js";
 import { NotificationRepository } from "../repositories/NotificationRepository.js";
 import { UserRepository } from "../repositories/UserRepository.js";
 import { getIo } from "../socket/ioInstance.js";
+import { generateUniqueCode } from "../app/helpers/generateCode.js";
 import { AppError } from "../utils/AppError.js";
 import { omitPrivateFields } from "../utils/sanitizeUser.js";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../utils/socket.js";
 
 const SEARCH_RESULT_LIMIT = 10;
+const MIN_SEARCH_LENGTH = 3;
 
 // Trả về người dùng hoặc ném lỗi với mã và thông báo cho trước khi không tìm thấy
 const orFail = (user, status = 404, message = "User not found") => {
@@ -93,11 +95,10 @@ export const UserService = {
     return { receiver: omitPrivateFields(receiver), isBlockedByReceiver, files, pinnedMessages };
   },
 
-  // Lấy mã kết bạn của người dùng khác
-  async getCode(userId, receiverId) {
-    orFail(await UserRepository.existsById(userId));
-    const receiver = orFail(await UserRepository.findCodeById(receiverId), 404, "Receiver not found");
-    return receiver.code;
+  // Đặt lại mã kết bạn của chính mình, mã cũ không còn dùng được
+  async regenerateCode(userId) {
+    const user = orFail(await UserRepository.updateCode(userId, await generateUniqueCode()), 401);
+    return { code: user.code };
   },
 
   // Chặn hoặc bỏ chặn người dùng, báo cho người kia qua socket, trả về trạng thái chặn mới
@@ -131,18 +132,23 @@ export const UserService = {
     return omitPrivateFields(orFail(await UserRepository.setLoginAlert(userId, enable)));
   },
 
-  // Tìm người dùng khác theo từ khóa, kèm trạng thái đã là bạn hoặc đang chờ chấp nhận lời mời
+  // Tìm người dùng khác theo tên (tối thiểu vài ký tự), không lộ email và mã, kèm trạng thái bạn bè hoặc đang chờ lời mời
   async searchUsers(userId, keyword) {
+    if (typeof keyword !== "string" || keyword.trim().length < MIN_SEARCH_LENGTH) {
+      throw new AppError(400, `Keyword must be at least ${MIN_SEARCH_LENGTH} characters`);
+    }
+
     const me = await UserRepository.findContactIds(userId);
     const myFriends = me.contacts.map((id) => id.toString());
+    const blockedIds = await UserRepository.findBlockedIds(userId);
 
-    const users = await UserRepository.searchByKeyword(userId, keyword, SEARCH_RESULT_LIMIT);
+    const users = await UserRepository.searchByUsername(userId, blockedIds, keyword.trim(), SEARCH_RESULT_LIMIT);
     return Promise.all(
       users.map(async (user) => {
         const isFriend = myFriends.includes(user._id.toString());
         const isPending = isFriend
           ? false
-          : await NotificationRepository.existsFriendRequest(userId, user._id);
+          : await NotificationRepository.existsFriendRequestBetween(userId, user._id);
         return { ...user, isFriend, isPending };
       }),
     );

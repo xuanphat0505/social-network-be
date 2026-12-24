@@ -34,6 +34,12 @@ const NotificationSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+// Mỗi cặp người gửi và người nhận chỉ có một lời mời kết bạn đang chờ, chặn tạo trùng khi gửi đồng thời
+NotificationSchema.index(
+  { sender: 1, receiver: 1, type: 1 },
+  { unique: true, partialFilterExpression: { type: "friend_request" } },
+);
+
 const NotificationModel = mongoose.model("notifications", NotificationSchema);
 
 export default NotificationModel;

@@ -192,6 +192,13 @@ export const UserRepository = {
     return toPlain(await UserModel.findById(id).select("_id contacts"));
   },
 
+  // Đặt trạng thái hiện diện khi kết nối hoặc ngắt kết nối socket, chỉ trả các trường cần phát cho bạn bè
+  setPresence(id, status) {
+    return UserModel.findByIdAndUpdate(id, { status }, { new: true })
+      .select("_id username avatar status contacts")
+      .lean();
+  },
+
   // Lấy danh sách id người dùng đang chặn
   async findBlockedIds(id) {
     const user = toPlain(await UserModel.findById(id).select("_id blockedUsers"));

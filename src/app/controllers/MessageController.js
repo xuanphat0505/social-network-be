@@ -1,6 +1,7 @@
 import MessageModel from "../models/MessageModel.js";
 import UserModel from "../models/UserModel.js";
 import crypto from "crypto";
+import { isBlockedBetween } from "../../utils/chatAccess.js";
 import { sendPushNotification } from "../helpers/fcmHelper.js";
 
 import {
@@ -75,10 +76,22 @@ const decryptMessage = (encryptedText) => {
   }
 };
 
+// Giới hạn độ dài tin nhắn, số tin mỗi trang lịch sử và độ dài từ khóa tìm kiếm và cảm xúc
+const MAX_MESSAGE_LENGTH = 4000;
+const MAX_PAGE_SIZE = 100;
+const MAX_KEYWORD_LENGTH = 100;
+const MAX_REACTION_LENGTH = 20;
+
+// Đổi giá trị query sang số nguyên trong khoảng cho phép, giá trị sai dùng mặc định
+const toBoundedInt = (value, { min, max, fallback }) => {
+  const number = Number.parseInt(value, 10);
+  return Number.isNaN(number) ? fallback : Math.min(Math.max(number, min), max);
+};
+
 export const sendMessage = async (req, res) => {
   const userId = req.user._id;
   const { receiverId } = req.params;
-  let { content, type } = req.body;
+  const { content } = req.body;
   const io = req.app.get("io");
 
   try {
@@ -126,6 +139,16 @@ export const sendMessage = async (req, res) => {
       });
     }
 
+    // Nội dung phải là chuỗi và không quá dài
+    if (content !== undefined && content !== null) {
+      if (typeof content !== "string" || content.length > MAX_MESSAGE_LENGTH) {
+        return res.status(400).json({
+          success: false,
+          message: `Content must be a string up to ${MAX_MESSAGE_LENGTH} characters`,
+        });
+      }
+    }
+
     // 4. Xử lý file upload (nếu có)
     let filesData = [];
     if (req.files && req.files.length > 0) {
@@ -149,12 +172,12 @@ export const sendMessage = async (req, res) => {
       });
     }
 
-    // 6. Xác định type của message
+    // 6. Xác định type của message từ tệp đính kèm, không nhận type do client gửi để không giả tin cuộc gọi
     const messageType = filesData.length
       ? filesData.every((f) => f.type === "image")
         ? "image"
         : "file"
-      : type || "text";
+      : "text";
 
     // 7. Thực hiện các truy vấn phụ trợ song song: 
     // Lấy tin nhắn cuối để check showAvatar và đếm unreadCount
@@ -269,8 +292,8 @@ export const getMessage = async (req, res) => {
         .json({ success: false, message: "Receiver not found" });
     }
 
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
+    const pageNum = toBoundedInt(page, { min: 1, max: 100000, fallback: 1 });
+    const limitNum = toBoundedInt(limit, { min: 1, max: MAX_PAGE_SIZE, fallback: 30 });
     const skip = (pageNum - 1) * limitNum;
 
     // Lấy tin nhắn với pagination (mới nhất trước)
@@ -408,6 +431,11 @@ export const reactMessage = async (req, res) => {
   const { messageId } = req.params;
   const { icon } = req.body;
 
+  // Cảm xúc phải là chuỗi ngắn, rỗng nghĩa là gỡ cảm xúc
+  if (icon && (typeof icon !== "string" || icon.length > MAX_REACTION_LENGTH)) {
+    return res.status(400).json({ success: false, message: "Invalid reaction" });
+  }
+
   try {
     const user = await UserModel.findById(userId).select("_id username avatar");
     if (!user)
@@ -428,6 +456,16 @@ export const reactMessage = async (req, res) => {
       return res
         .status(403)
         .json({ success: false, message: "Not allowed to react this message" });
+    }
+
+    const peerId =
+      message.senderId.toString() === userId.toString()
+        ? message.receiverId
+        : message.senderId;
+    if (await isBlockedBetween(userId, peerId)) {
+      return res
+        .status(403)
+        .json({ success: false, message: "You can't react in this conversation" });
     }
 
     const io = req.app.get("io");
@@ -741,8 +779,22 @@ export const deleteMessage = async (req, res) => {
         .json({ success: false, message: "Message not found" });
     }
 
-    // Chỉ cho phép nếu đã revoke trước đó
-    if (!message.isRevoked && !message.deletedBy) {
+    // Chỉ người trong cuộc trò chuyện mới được xóa
+    if (
+      message.senderId.toString() !== userId.toString() &&
+      message.receiverId?.toString() !== userId.toString()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not allowed to delete this message",
+      });
+    }
+
+    // Chỉ cho phép nếu tin đã bị thu hồi hoặc người này đã ẩn nó trước đó
+    const hiddenByUser = (message.deletedBy || []).some(
+      (id) => id.toString() === userId.toString(),
+    );
+    if (!message.isRevoked && !hiddenByUser) {
       return res.status(400).json({
         success: false,
         message: "Message must be revoked before it can be deleted permanently",
@@ -820,52 +872,46 @@ export const deleteAllMessage = async (req, res) => {
   }
 };
 
+// Số kết quả tối đa mỗi lần tìm kiếm
+const MAX_SEARCH_RESULTS = 50;
+
+// Tìm tin có chữ (kể cả chú thích của ảnh, tệp) trong hội thoại với một người; nội dung mã hóa nên phải giải mã rồi so khớp chuỗi con, không dùng regex để tránh khóa tìm kiếm bị hiểu là biểu thức
 export const searchMessage = async (req, res) => {
   const userId = req.user._id;
   const { receiverId } = req.params;
-  const { keyword } = req.body;
+  const keyword = typeof req.body.keyword === "string" ? req.body.keyword.trim() : "";
 
   try {
-    // kiểm tra user có tồn tại không
-    const sender = await UserModel.findById(userId);
-    if (!sender) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Sender not found" });
+    if (!keyword || keyword.length > MAX_KEYWORD_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Keyword is required and must be up to ${MAX_KEYWORD_LENGTH} characters`,
+      });
     }
 
-    // nếu không có từ khóa thì trả rỗng
-    if (!keyword || keyword.trim() === "") {
-      return res
-        .status(400)
-        .json({ success: false, message: "Keyword is required" });
-    }
-
-    // tìm tin nhắn giữa 2 user chứa keyword (không phân biệt hoa thường)
-    const allMessages = await MessageModel.find({
+    // Duyệt tin từ mới đến cũ bằng cursor và dừng ngay khi đủ kết quả, không nạp cả hội thoại vào bộ nhớ
+    const cursor = MessageModel.find({
       $or: [
         { senderId: userId, receiverId },
         { senderId: receiverId, receiverId: userId },
       ],
-    }).sort({ createdAt: 1 }); // lấy toàn bộ history theo thứ tự
+      isRevoked: { $ne: true },
+      content: { $nin: [null, ""] },
+      ...hiddenFromUserFilter(userId),
+    })
+      .sort({ createdAt: -1 })
+      .select("_id senderId receiverId content createdAt")
+      .lean()
+      .cursor();
 
-    if (!allMessages || allMessages.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "No messages found or messages are too old",
-      });
+    const lowerKeyword = keyword.toLowerCase();
+    const matchedMessages = [];
+    for await (const msg of cursor) {
+      const content = decryptMessage(msg.content);
+      if (!content.toLowerCase().includes(lowerKeyword)) continue;
+      matchedMessages.push({ ...msg, content });
+      if (matchedMessages.length >= MAX_SEARCH_RESULTS) break;
     }
-
-    // tìm match (giải mã content trước khi search)
-    const matchedMessages = allMessages
-      .map((msg, index) => ({
-        ...msg.toObject(),
-        index,
-        content: msg.content ? decryptMessage(msg.content) : null,
-      }))
-      .filter(
-        (msg) => msg.content && new RegExp(keyword, "i").test(msg.content), // ✅ check trước
-      );
 
     return res.status(200).json({
       success: true,
@@ -873,9 +919,8 @@ export const searchMessage = async (req, res) => {
       messages: matchedMessages,
     });
   } catch (error) {
-    return res
-      .status(500)
-      .json({ success: false, message: "Server error", error: error.message });
+    console.error("❌ searchMessage error:", error);
+    return res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
@@ -908,6 +953,17 @@ export const pinnedMessage = async (req, res) => {
       return res.status(403).json({
         success: false,
         message: "Not authorized to pin this message",
+      });
+    }
+
+    const pinPeerId =
+      message.senderId.toString() === userId.toString()
+        ? message.receiverId
+        : message.senderId;
+    if (await isBlockedBetween(userId, pinPeerId)) {
+      return res.status(403).json({
+        success: false,
+        message: "You can't pin in this conversation",
       });
     }
 

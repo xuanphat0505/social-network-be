@@ -1,10 +1,15 @@
-// Chuyển sự kiện đang gõ và dừng gõ tới người nhận, người gửi lấy từ token
-export const registerTypingHandlers = (socket) => {
-  socket.on("typing", ({ receiverId }) => {
-    socket.to(receiverId.toString()).emit("typing", { senderId: socket.data.userId });
-  });
+import { canChatWith } from "../../utils/chatAccess.js";
+import { safeOn } from "../safeOn.js";
 
-  socket.on("stopTyping", ({ receiverId }) => {
-    socket.to(receiverId.toString()).emit("stopTyping", { senderId: socket.data.userId });
-  });
+// Chuyển sự kiện tới người nhận nếu hai người được phép nhắn nhau, người gửi lấy từ token
+const forwardToPartner = (socket, event) => async ({ receiverId }) => {
+  const senderId = socket.data.userId;
+  if (!(await canChatWith(senderId, receiverId))) return;
+  socket.to(receiverId).emit(event, { senderId });
+};
+
+// Chuyển sự kiện đang gõ và dừng gõ tới người nhận
+export const registerTypingHandlers = (socket) => {
+  safeOn(socket, "typing", forwardToPartner(socket, "typing"));
+  safeOn(socket, "stopTyping", forwardToPartner(socket, "stopTyping"));
 };

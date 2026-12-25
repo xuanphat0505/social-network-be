@@ -11,7 +11,15 @@ import {
   emitUpdateChatList,
   emitRevokeMessage,
   emitPinnedMessage,
+  emitReadMessages,
+  emitDeleteMessage,
 } from "../../utils/socket.js";
+
+// Điều kiện loại bỏ các tin mà người xem đã ẩn hoặc đã xóa cho riêng mình
+const hiddenFromUserFilter = (userId) => ({
+  deletedBy: { $ne: userId },
+  deletedPermanentlyBy: { $ne: userId },
+});
 
 const algorithm = "aes-256-cbc";
 const secretKey = Buffer.from(process.env.MESSAGE_ENCRYPTION_KEY, "hex"); // parse hex -> 32 bytes
@@ -271,6 +279,7 @@ export const getMessage = async (req, res) => {
         { senderId: userId, receiverId },
         { senderId: receiverId, receiverId: userId },
       ],
+      ...hiddenFromUserFilter(userId),
     })
       .populate([
         { path: "senderId", select: "_id username avatar" },
@@ -287,6 +296,7 @@ export const getMessage = async (req, res) => {
         { senderId: userId, receiverId },
         { senderId: receiverId, receiverId: userId },
       ],
+      ...hiddenFromUserFilter(userId),
     });
 
     // Đảo lại để client hiển thị từ cũ → mới
@@ -335,6 +345,7 @@ export const recentChatList = async (req, res) => {
     // Lấy tất cả tin nhắn liên quan đến user
     const messages = await MessageModel.find({
       $or: [{ senderId: userId }, { receiverId: userId }],
+      ...hiddenFromUserFilter(userId),
     })
       .sort({ createdAt: -1 }) // tin mới nhất trước
       .populate("senderId", "_id username avatar status")
@@ -546,7 +557,7 @@ export const readMessage = async (req, res) => {
     }
 
     // 📌 Cập nhật tất cả tin nhắn chưa đọc từ sender → đã đọc
-    await MessageModel.updateMany(
+    const readResult = await MessageModel.updateMany(
       {
         senderId: senderId,
         receiverId: userId,
@@ -554,6 +565,14 @@ export const readMessage = async (req, res) => {
       },
       { $set: { isRead: true } },
     );
+
+    // Báo cho người gửi biết tin của họ đã được đọc (chỉ khi thật sự có tin đổi trạng thái)
+    if (readResult.modifiedCount > 0) {
+      emitReadMessages(req.app.get("io"), senderId, {
+        readerId: userId.toString(),
+        readAt: new Date().toISOString(),
+      });
+    }
 
     // 📌 Lấy lại tất cả tin nhắn chưa đọc còn lại (từ người khác)
     const remainingUnreadMessages = await MessageModel.find({
@@ -741,6 +760,10 @@ export const deleteMessage = async (req, res) => {
       message.deletedPermanentlyBy.push(userId);
       await message.save();
     }
+
+    // Báo cho các tab khác của người xóa để ẩn tin ngay
+    const io = req.app.get("io");
+    emitDeleteMessage(io, userId.toString(), { messageId });
 
     // Nếu cả sender và receiver đều đã xóa => xóa hẳn khỏi DB
     if (

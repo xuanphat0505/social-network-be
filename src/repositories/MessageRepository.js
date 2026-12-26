@@ -24,6 +24,22 @@ export const MessageRepository = {
     return message.toObject();
   },
 
+  // Lấy lịch sử cuộc gọi của một người, mới nhất trước, bỏ các cuộc gọi họ đã ẩn hoặc xóa
+  findCallMessagesOf(userId, limit) {
+    return MessageModel.find({
+      type: "call",
+      $or: [{ senderId: userId }, { receiverId: userId }],
+      deletedBy: { $ne: userId },
+      deletedPermanentlyBy: { $ne: userId },
+    })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .select("senderId receiverId callData createdAt")
+      .populate("senderId", "_id username avatar")
+      .populate("receiverId", "_id username avatar")
+      .lean();
+  },
+
   // Lấy các tin nhắn có tệp giữa hai người, mới nhất trước
   findFileMessagesBetween(userId, otherId) {
     return MessageModel.find({

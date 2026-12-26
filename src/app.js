@@ -4,6 +4,7 @@ import express from "express";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import adminRoutes from "./routes/admin.js";
 import authRoutes from "./routes/auth.js";
+import callRoutes from "./routes/call.js";
 import contactRoutes from "./routes/contact.js";
 import dashboardRoutes from "./routes/dashboard.js";
 import healthRoutes from "./routes/health.js";
@@ -27,6 +28,7 @@ export const createApp = () => {
   app.use("/api/v1/contacts", contactRoutes);
   app.use("/api/v1/health-check", healthRoutes);
   app.use("/api/v1/messages", messageRoutes);
+  app.use("/api/v1/calls", callRoutes);
   app.use("/api/v1/dashboard", dashboardRoutes);
   app.use("/api/v1/notifications", notificationRoutes);
   app.use("/api/v1/admin", adminRoutes);

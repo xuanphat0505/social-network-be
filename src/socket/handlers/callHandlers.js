@@ -5,6 +5,7 @@ import UserModel from "../../app/models/UserModel.js";
 import { RING_TIMEOUT_MS } from "../../config/call.js";
 import { buildDirectRoomId } from "../../utils/callRoom.js";
 import { canChatWith } from "../../utils/chatAccess.js";
+import { isDoNotDisturb } from "../../utils/presence.js";
 import {
   createCall,
   getCallOf,
@@ -34,6 +35,12 @@ const MAX_CALL_DURATION_SEC = 24 * 60 * 60;
 // Lấy hồ sơ người dùng từ DB theo id, không tin thông tin do client gửi
 const loadUser = (userId) =>
   UserModel.findById(userId).select("_id username avatar").lean();
+
+// Người nhận có đang ở chế độ không làm phiền không, đọc từ DB trước khi tạo cuộc gọi
+const loadIsDoNotDisturb = async (userId) => {
+  const user = await UserModel.findById(userId).select("status presencePreference").lean();
+  return Boolean(user) && isDoNotDisturb(user);
+};
 
 // Số giây đã nói chuyện tính từ lúc nhận máy đến giờ, do server tự đo chứ không tin client
 const getTalkSeconds = (call) => {
@@ -76,6 +83,8 @@ const notifyMissedCall = async (io, call) => {
     createdAt: notification.createdAt,
     isVideo: call.isVideo,
   });
+  // Người nhận đang không làm phiền thì chỉ lưu lại, không đẩy thông báo ra thiết bị
+  if (call.isDoNotDisturb) return;
   sendPushNotification(call.calleeId, {
     title: "Cuộc gọi nhỡ",
     body: `Bạn có cuộc gọi nhỡ từ ${caller.username}`,
@@ -118,6 +127,9 @@ export const registerCallHandlers = (io, socket) => {
     const caller = await loadUser(userId);
     if (!caller) return;
 
+    // Người nhận đang không làm phiền thì cuộc gọi vẫn hiện bình thường nhưng không đẩy thông báo ra thiết bị; tra DB trước các kiểm tra bên dưới để không có await xen giữa chúng và việc tạo cuộc gọi
+    const isDoNotDisturb = await loadIsDoNotDisturb(to);
+
     // Hai kiểm tra bận và tạo cuộc gọi nằm liền nhau, không có await xen giữa
     if (getCallOf(userId)) return emitCallFailed(io, userId, "in_call");
     if (getCallOf(to)) return emitCallFailed(io, userId, "busy");
@@ -128,6 +140,7 @@ export const registerCallHandlers = (io, socket) => {
       callerId: userId,
       calleeId: to,
       isVideo: video,
+      isDoNotDisturb,
     });
     call.timer = setTimeout(
       () => finishCallSafely(io, call, "missed"),
@@ -136,6 +149,7 @@ export const registerCallHandlers = (io, socket) => {
 
     emitToUser(io, userId, "callStarted", { roomId: call.roomId, to, isVideo: video });
     emitToUser(io, to, "callUser", { from: caller, roomId: call.roomId, isVideo: video });
+    if (isDoNotDisturb) return;
     sendPushNotification(to, {
       title: "Cuộc gọi đến 📞",
       body: `Bạn có cuộc gọi ${video ? "video" : "audio"} từ ${caller.username}`,

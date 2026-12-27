@@ -2,6 +2,7 @@ import MessageModel from "../models/MessageModel.js";
 import UserModel from "../models/UserModel.js";
 import crypto from "crypto";
 import { isBlockedBetween } from "../../utils/chatAccess.js";
+import { isDoNotDisturb } from "../../utils/presence.js";
 import { sendPushNotification } from "../helpers/fcmHelper.js";
 
 import {
@@ -246,16 +247,18 @@ export const sendMessage = async (req, res) => {
       unreadCount: unreadCount + 1, // +1 vì tin nhắn này vừa mới lưu
     });
 
-    // 11. Gửi Push Notification qua FCM
-    sendPushNotification(receiverId, {
-      title: sender.username,
-      body: content || (filesData.length > 0 ? "Đã gửi tệp đính kèm" : "Tin nhắn mới"),
-      data: {
-        type: "new_message",
-        senderId: userId.toString(),
-        senderName: sender.username,
-      },
-    });
+    // 11. Gửi Push Notification qua FCM, bỏ qua khi người nhận đang không làm phiền
+    if (!isDoNotDisturb(receiver)) {
+      sendPushNotification(receiverId, {
+        title: sender.username,
+        body: content || (filesData.length > 0 ? "Đã gửi tệp đính kèm" : "Tin nhắn mới"),
+        data: {
+          type: "new_message",
+          senderId: userId.toString(),
+          senderName: sender.username,
+        },
+      });
+    }
 
     return res.status(201).json({
       success: true,

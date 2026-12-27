@@ -59,6 +59,12 @@ const UserSchema = new mongoose.Schema(
       enum: ["available", "busy", "invisible", "offline"],
       default: "available",
     },
+    // Lựa chọn hiện diện của chính người dùng, giữ nguyên qua các lần kết nối; status ở trên là điều bạn bè nhìn thấy
+    presencePreference: {
+      type: String,
+      enum: ["available", "busy", "invisible"],
+      default: "available",
+    },
     lastSeenAt: {
       type: Date,
     },

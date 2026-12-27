@@ -48,7 +48,7 @@ const buildAdminQuery = ({ search, status, role }) => {
 
 // Các trường hồ sơ trả về cho chính người dùng, không có thông tin nhạy cảm
 const PROFILE_FIELDS =
-  "_id email username code avatar location slogan status role is2FAEnabled isDeviceVerificationEnabled isLoginAlertEnabled preferences lastSeenAt blockedUsers createdAt updatedAt";
+  "_id email username code avatar location slogan status role is2FAEnabled isDeviceVerificationEnabled isLoginAlertEnabled preferences presencePreference lastSeenAt blockedUsers createdAt updatedAt";
 const PROFILE_KEYS = PROFILE_FIELDS.split(" ");
 
 // Giữ lại đúng các khóa cho phép, phòng khi giá trị mặc định của schema thêm trường khác vào
@@ -192,10 +192,16 @@ export const UserRepository = {
     return toPlain(await UserModel.findById(id).select("_id contacts"));
   },
 
-  // Đặt trạng thái hiện diện khi kết nối hoặc ngắt kết nối socket, chỉ trả các trường cần phát cho bạn bè
-  setPresence(id, status) {
-    return UserModel.findByIdAndUpdate(id, { status }, { new: true })
-      .select("_id username avatar status contacts")
+  // Lấy thông tin hiện diện hiện tại của người dùng cùng danh sách bạn bè để báo trạng thái
+  async findPresence(id) {
+    return toPlain(await UserModel.findById(id).select("_id username avatar status presencePreference contacts"));
+  },
+
+  // Đặt trạng thái bạn bè nhìn thấy khi kết nối hoặc ngắt kết nối socket; có truyền lựa chọn thì lưu luôn, chỉ trả các trường cần phát cho bạn bè
+  setPresence(id, status, presencePreference) {
+    const update = presencePreference ? { status, presencePreference } : { status };
+    return UserModel.findByIdAndUpdate(id, update, { new: true })
+      .select("_id username avatar status presencePreference contacts")
       .lean();
   },
 
@@ -215,9 +221,9 @@ export const UserRepository = {
     return updateAndReturn(id, { username, location, slogan }, { runValidators: true });
   },
 
-  // Đổi trạng thái hiện diện và kiểm tra giá trị theo schema
-  updateStatus(id, status) {
-    return updateAndReturn(id, { status }, { runValidators: true });
+  // Đổi lựa chọn hiện diện cùng trạng thái bạn bè nhìn thấy và kiểm tra giá trị theo schema
+  updatePresence(id, { presencePreference, status }) {
+    return updateAndReturn(id, { presencePreference, status }, { runValidators: true });
   },
 
   // Đổi ảnh đại diện

@@ -14,18 +14,27 @@ import {
   verify2FA,
   disable2FA,
 } from "../app/controllers/AuthController.js";
+import {
+  loginEmailLimiter,
+  loginIpLimiter,
+  otpCheckLimiter,
+  otpSendIpLimiter,
+  otpSendLimiter,
+  registerLimiter,
+  resetPasswordLimiter,
+} from "../middlewares/authRateLimit.js";
 import { verifyToken } from "../middlewares/verify.js";
 
 const router = express.Router();
 
-router.post("/register", register);
-router.post("/login", login);
+router.post("/register", registerLimiter, register);
+router.post("/login", loginIpLimiter, loginEmailLimiter, login);
 router.post("/refreshToken", refreshToken);
 router.post("/logout", verifyToken, logout);
-router.post("/check-otp", checkOTP);
-router.post("/resend-otp", resendOTP);
-router.post("/forgot-password", forgotPassword);
-router.post("/reset-password", resetPassword);
+router.post("/check-otp", otpCheckLimiter, checkOTP);
+router.post("/resend-otp", otpSendIpLimiter, otpSendLimiter, resendOTP);
+router.post("/forgot-password", otpSendIpLimiter, otpSendLimiter, forgotPassword);
+router.post("/reset-password", resetPasswordLimiter, resetPassword);
 
 // Password & 2FA Management
 router.post("/changePassword", verifyToken, changePassword);

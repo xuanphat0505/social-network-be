@@ -1,4 +1,5 @@
 import { Server } from "socket.io";
+import { corsOrigin } from "../config/cors.js";
 import { registerCallHandlers } from "./handlers/callHandlers.js";
 import { registerPresenceHandlers } from "./handlers/presenceHandlers.js";
 import { registerTypingHandlers } from "./handlers/typingHandlers.js";
@@ -9,7 +10,7 @@ import { socketAuth } from "./socketAuth.js";
 export const createSocketServer = (httpServer, app) => {
   const io = new Server(httpServer, {
     cors: {
-      origin: true, // reflect request origin (supports ngrok)
+      origin: corsOrigin,
       methods: ["GET", "POST", "PUT", "DELETE"],
       credentials: true,
     },

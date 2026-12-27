@@ -1,6 +1,8 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
+import helmet from "helmet";
+import { corsOrigin } from "./config/cors.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import adminRoutes from "./routes/admin.js";
 import authRoutes from "./routes/auth.js";
@@ -18,7 +20,10 @@ export const createApp = () => {
   const app = express();
 
   app.set("trust proxy", 1); // trust ngrok/reverse proxy for secure cookies
-  app.use(cors({ origin: true, credentials: true }));
+  app.disable("x-powered-by");
+  // Cho phép tài nguyên được nhúng từ origin khác để ảnh và tệp vẫn tải được từ giao diện
+  app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+  app.use(cors({ origin: corsOrigin, credentials: true }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());

@@ -4,7 +4,7 @@ import { UserRepository } from "../repositories/UserRepository.js";
 import { getIo } from "../socket/ioInstance.js";
 import { generateUniqueCode } from "../app/helpers/generateCode.js";
 import { AppError } from "../utils/AppError.js";
-import { omitPrivateFields } from "../utils/sanitizeUser.js";
+import { omitPrivateFields, pickPublicProfile } from "../utils/sanitizeUser.js";
 import {
   emitBlockedByUser,
   emitChangedStatus,
@@ -92,7 +92,7 @@ export const UserService = {
       pinnedAt: msg.updatedAt,
     }));
 
-    return { receiver: omitPrivateFields(receiver), isBlockedByReceiver, files, pinnedMessages };
+    return { receiver: pickPublicProfile(receiver), isBlockedByReceiver, files, pinnedMessages };
   },
 
   // Đặt lại mã kết bạn của chính mình, mã cũ không còn dùng được

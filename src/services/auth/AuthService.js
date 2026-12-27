@@ -4,6 +4,7 @@ import { generateUniqueCode } from "../../app/helpers/generateCode.js";
 import { UserRepository } from "../../repositories/UserRepository.js";
 import { AppError } from "../../utils/AppError.js";
 import { DuplicateKeyError } from "../../utils/DuplicateKeyError.js";
+import { resolvePreference } from "../../utils/presence.js";
 import { omitPrivateFields } from "../../utils/sanitizeUser.js";
 import { assertEmail, assertPassword, assertString } from "../../utils/validators.js";
 import { sendMail } from "../MailService.js";
@@ -71,6 +72,7 @@ const completeLogin = async (user, { deviceId, clearOtp, notifications }) => {
     refreshToken: TokenService.generateRefreshToken(updated),
     data: {
       ...omitPrivateFields(updated),
+      presencePreference: resolvePreference(updated),
       accessToken: TokenService.generateAccessToken(updated),
       isFirstLogin,
     },

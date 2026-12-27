@@ -4,7 +4,9 @@ import { UserRepository } from "../repositories/UserRepository.js";
 import { getIo } from "../socket/ioInstance.js";
 import { generateUniqueCode } from "../app/helpers/generateCode.js";
 import { AppError } from "../utils/AppError.js";
+import { PRESENCE_PREFERENCES, resolvePreference, visibleStatus } from "../utils/presence.js";
 import { omitPrivateFields, pickPublicProfile } from "../utils/sanitizeUser.js";
+import { onlineUsers } from "../socket/onlineUsers.js";
 import {
   emitBlockedByUser,
   emitChangedStatus,
@@ -25,7 +27,8 @@ const orFail = (user, status = 404, message = "User not found") => {
 export const UserService = {
   // Lấy hồ sơ của người dùng đang đăng nhập
   async getMe(userId) {
-    return orFail(await UserRepository.findProfileById(userId));
+    const me = orFail(await UserRepository.findProfileById(userId));
+    return { ...me, presencePreference: resolvePreference(me) };
   },
 
   // Cập nhật tên, vị trí và giới thiệu
@@ -33,14 +36,17 @@ export const UserService = {
     return omitPrivateFields(orFail(await UserRepository.updateProfile(userId, data), 401));
   },
 
-  // Đổi trạng thái hiện diện và báo cho bạn bè qua socket
-  async changeStatus(userId, status) {
-    const user = omitPrivateFields(orFail(await UserRepository.updateStatus(userId, status), 401));
+  // Đổi lựa chọn hiện diện của mình; bạn bè chỉ nhận trạng thái nhìn thấy được (đang ẩn hoặc không kết nối thì là offline), không bao giờ nhận lựa chọn thô
+  async changeStatus(userId, preference) {
+    if (!PRESENCE_PREFERENCES.includes(preference)) throw new AppError(400, "Invalid status");
+    const status = visibleStatus(preference, onlineUsers.has(userId.toString()));
+    const user = omitPrivateFields(orFail(await UserRepository.updatePresence(userId, { presencePreference: preference, status }), 401));
     const io = getIo();
     if (Array.isArray(user.contacts) && user.contacts.length > 0) {
+      const publicInfo = { _id: user._id, username: user.username, avatar: user.avatar, status };
       user.contacts.forEach((contactId) => {
-        emitChangedStatus(io, contactId.toString(), { userId, status: user.status });
-        emitFriendOnline(io, contactId.toString(), user);
+        emitChangedStatus(io, contactId.toString(), { userId, status });
+        emitFriendOnline(io, contactId.toString(), publicInfo);
       });
     }
     return user;

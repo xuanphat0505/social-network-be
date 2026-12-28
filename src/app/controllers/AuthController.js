@@ -22,17 +22,17 @@ export const login = async (req, res) => {
   return res.status(200).json({ success: true, message: "Login successfully", data: result.data });
 };
 
-// Đăng xuất và xóa cookie refresh token
+// Đăng xuất: thu hồi phiên và xóa cookie refresh token
 export const logout = async (req, res) => {
-  AuthService.logout(req.user._id);
+  await AuthService.logout(req.cookies[REFRESH_COOKIE_NAME]);
   clearRefreshTokenCookie(res);
   return res.status(200).json({ success: true, message: "Logout successful" });
 };
 
-// Cấp access token mới và xoay vòng refresh token
+// Cấp access token mới và xoay vòng refresh token, không đặt lại cookie khi không có token mới
 export const refreshToken = async (req, res) => {
-  const tokens = AuthService.refresh(req.cookies[REFRESH_COOKIE_NAME]);
-  setRefreshTokenCookie(res, tokens.refreshToken);
+  const tokens = await AuthService.refresh(req.cookies[REFRESH_COOKIE_NAME], getRequestMeta(req));
+  if (tokens.refreshToken) setRefreshTokenCookie(res, tokens.refreshToken);
   return res.status(200).json({ success: true, accessToken: tokens.accessToken });
 };
 
@@ -56,9 +56,39 @@ export const changePassword = async (req, res) => {
   await AuthService.changePassword({
     userId: req.user._id,
     ...req.body,
+    currentSessionId: req.user.sid,
     meta: getRequestMeta(req),
   });
   return res.status(200).json({ success: true, message: "Password changed successfully" });
+};
+
+// Danh sách thiết bị đang đăng nhập
+export const listSessions = async (req, res) => {
+  const sessions = await AuthService.listSessions(req.user._id, req.user.sid);
+  return res.status(200).json({ success: true, data: sessions });
+};
+
+// Đăng xuất một thiết bị khác theo id phiên
+export const revokeSession = async (req, res) => {
+  await AuthService.revokeSession({
+    userId: req.user._id,
+    sessionId: req.params.id,
+    meta: getRequestMeta(req),
+  });
+  return res.status(200).json({ success: true, message: "Session revoked" });
+};
+
+// Đăng xuất mọi thiết bị; keepCurrent là true thì chỉ đăng xuất các thiết bị khác và giữ cookie hiện tại
+export const logoutAll = async (req, res) => {
+  const keepCurrent = req.body?.keepCurrent === true;
+  const count = await AuthService.logoutAll({
+    userId: req.user._id,
+    currentSessionId: req.user.sid,
+    keepCurrent,
+    meta: getRequestMeta(req),
+  });
+  if (!keepCurrent) clearRefreshTokenCookie(res);
+  return res.status(200).json({ success: true, message: "Logged out of all devices", count });
 };
 
 // Gửi mã OTP đặt lại mật khẩu, luôn trả cùng một thông báo

@@ -8,6 +8,7 @@ import { sendMail } from "../MailService.js";
 import { SecurityLogService } from "../SecurityLogService.js";
 import { getOTPTemplate } from "../TemplateEmail.js";
 import { OtpService, safeEqual } from "./OtpService.js";
+import { SessionService } from "./SessionService.js";
 
 const PASSWORD_SALT_ROUNDS = 10;
 const INVALID_CODE_MESSAGE = "Invalid or expired verification code";
@@ -65,6 +66,7 @@ export const PasswordResetService = {
 
     const hashedPassword = await bcrypt.hash(newPassword, PASSWORD_SALT_ROUNDS);
     await UserRepository.completePasswordReset(user._id, hashedPassword);
+    await SessionService.revokeAllOf(user._id);
     await SecurityLogService.record({
       eventType: "password_reset_completed",
       userId: user._id,

@@ -65,6 +65,11 @@ const UserSchema = new mongoose.Schema(
       enum: ["available", "busy", "invisible"],
       default: "available",
     },
+    // Refresh token JWT cũ cấp trước mốc này không còn dùng được, đặt khi đăng xuất hoặc đổi mật khẩu
+    tokensValidAfter: {
+      type: Date,
+      default: null,
+    },
     lastSeenAt: {
       type: Date,
     },

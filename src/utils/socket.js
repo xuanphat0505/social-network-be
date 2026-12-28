@@ -15,6 +15,7 @@ export const SOCKET_EVENTS = {
   UNBLOCK_USER: "unblockedByUser",
   PIN_MESSAGE: "pinnedMessage",
   BROADCAST_NOTIFICATION: "broadcastNotification",
+  SESSION_REVOKED: "sessionRevoked",
 };
 
 export const emitAddedContact = (io, receiverId, data) => {

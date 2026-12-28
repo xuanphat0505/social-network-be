@@ -1,7 +1,19 @@
-// Thời hạn token và OTP, cùng tùy chọn cookie của refresh token
+// Thời hạn token, phiên và OTP, cùng tùy chọn cookie của refresh token
+export const ACCESS_TOKEN_TTL = "15m";
 
-export const ACCESS_TOKEN_TTL = "1d";
-export const REFRESH_TOKEN_TTL = "365d";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Phiên đăng nhập sống 30 ngày kể từ lần dùng cuối
+export const SESSION_TTL_MS = 30 * DAY_MS;
+
+// Sau khi xoay vòng, token cũ vẫn được chấp nhận trong khoảng này để hai tab refresh cùng lúc không bị đăng xuất oan
+export const REFRESH_GRACE_MS = 10 * 1000;
+
+// Hạn chót cho phép đổi refresh token JWT cũ sang phiên mới, sau mốc này token cũ bị từ chối; có thể đặt lại bằng biến môi trường LEGACY_REFRESH_UNTIL (ISO 8601)
+export const LEGACY_REFRESH_UNTIL = new Date(process.env.LEGACY_REFRESH_UNTIL ?? "2027-01-27T00:00:00Z");
+
+// Số phiên tối đa mỗi tài khoản, vượt thì phiên dùng lâu nhất bị đẩy ra
+export const MAX_SESSIONS_PER_USER = 10;
 
 export const LOGIN_OTP_TTL_MS = 5 * 60 * 1000;
 export const ENABLE_2FA_OTP_TTL_MS = 10 * 60 * 1000;
@@ -14,14 +26,12 @@ export const MIN_PASSWORD_LENGTH = 6;
 
 export const REFRESH_COOKIE_NAME = "refreshToken";
 
-const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
-
 // Cần secure và sameSite none để cookie đi được giữa các origin khác nhau
 export const REFRESH_COOKIE_OPTIONS = {
   httpOnly: true,
   secure: true,
   sameSite: "none",
-  maxAge: ONE_YEAR_MS,
+  maxAge: SESSION_TTL_MS,
 };
 
 // Tùy chọn khi xóa cookie lúc đăng xuất

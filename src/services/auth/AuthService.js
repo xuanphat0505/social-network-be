@@ -11,6 +11,7 @@ import { sendMail } from "../MailService.js";
 import { SecurityLogService } from "../SecurityLogService.js";
 import { getLoginAlertTemplate } from "../TemplateEmail.js";
 import { OtpService } from "./OtpService.js";
+import { SessionService } from "./SessionService.js";
 import { TokenService } from "./TokenService.js";
 
 const hasText = (value) => typeof value === "string" && value.trim().length > 0;
@@ -53,8 +54,8 @@ const needsOtp = (user, deviceId) => {
 const getTrustedDeviceId = (user, deviceId) =>
   user.isDeviceVerificationEnabled && hasText(deviceId) ? deviceId : null;
 
-// Hoàn tất đăng nhập: cập nhật người dùng, tạo token và dựng dữ liệu trả về cho client
-const completeLogin = async (user, { deviceId, clearOtp, notifications }) => {
+// Hoàn tất đăng nhập: cập nhật người dùng, tạo phiên và token rồi dựng dữ liệu trả về cho client
+const completeLogin = async (user, { deviceId, clearOtp, notifications, meta }) => {
   const isFirstLogin = user.isFirstLogin;
   const updated = await UserRepository.applyLoginSuccess(
     user._id,
@@ -66,14 +67,15 @@ const completeLogin = async (user, { deviceId, clearOtp, notifications }) => {
     { notifications },
   );
 
+  const { session, refreshToken } = await SessionService.start(updated, { deviceId, meta });
   return {
     updated,
     isFirstLogin,
-    refreshToken: TokenService.generateRefreshToken(updated),
+    refreshToken,
     data: {
       ...omitPrivateFields(updated),
       presencePreference: resolvePreference(updated),
-      accessToken: TokenService.generateAccessToken(updated),
+      accessToken: TokenService.generateAccessToken(updated, session._id),
       isFirstLogin,
     },
   };
@@ -141,7 +143,7 @@ export const AuthService = {
       await OtpService.assertLoginOtp(user, otp);
     }
 
-    const session = await completeLogin(user, { deviceId, clearOtp: requiresOtp, notifications: true });
+    const session = await completeLogin(user, { deviceId, clearOtp: requiresOtp, notifications: true, meta });
     if (session.updated.isLoginAlertEnabled) sendLoginAlertEmail(meta, session.updated.email);
     await SecurityLogService.record({
       eventType: "login_success",
@@ -164,7 +166,7 @@ export const AuthService = {
     if (!user) throw new AppError(404, "User not found");
     await OtpService.assertLoginOtp(user, otp);
 
-    const session = await completeLogin(user, { deviceId, clearOtp: true, notifications: false });
+    const session = await completeLogin(user, { deviceId, clearOtp: true, notifications: false, meta });
     if (session.updated.isLoginAlertEnabled) sendLoginAlertEmail(meta, session.updated.email);
     return { refreshToken: session.refreshToken, data: session.data };
   },
@@ -183,29 +185,54 @@ export const AuthService = {
     return { expiresAt };
   },
 
-  // Cấp access token và refresh token mới từ refresh token trong cookie
-  refresh(refreshToken) {
-    if (!refreshToken) throw new AppError(401, "You're not authenticated");
-
-    let payload;
-    try {
-      payload = TokenService.verifyRefreshToken(refreshToken);
-    } catch {
-      throw new AppError(401, "Refreshtoken is invalid");
-    }
+  // Cấp access token mới từ refresh token trong cookie, refreshToken trả về là null khi cookie hiện tại vẫn dùng tiếp được
+  async refresh(refreshToken, meta) {
+    const result = await SessionService.refresh(refreshToken, meta);
     return {
-      accessToken: TokenService.generateAccessToken(payload),
-      refreshToken: TokenService.generateRefreshToken(payload),
+      accessToken: TokenService.generateAccessToken(result.user, result.sessionId),
+      refreshToken: result.refreshToken,
     };
   },
 
-  // Đăng xuất: chỉ kiểm tra có người dùng, việc xóa cookie do controller làm
-  logout(userId) {
-    if (!userId) throw new AppError(400, "User not found");
+  // Đăng xuất: thu hồi phiên ứng với refresh token trong cookie, không cần access token còn hạn
+  async logout(refreshToken) {
+    await SessionService.revoke(refreshToken);
+  },
+
+  // Danh sách thiết bị đang đăng nhập của người dùng
+  listSessions(userId, currentSessionId) {
+    return SessionService.list(userId, currentSessionId);
+  },
+
+  // Đăng xuất một thiết bị và ghi sự kiện bảo mật
+  async revokeSession({ userId, sessionId, meta }) {
+    await SessionService.revokeOne(userId, sessionId);
+    await SecurityLogService.record({
+      eventType: "session_revoked",
+      userId,
+      meta,
+      success: true,
+      metadata: { sessionId },
+    });
+  },
+
+  // Đăng xuất mọi thiết bị, giữ lại phiên hiện tại khi keepCurrent; trả về số phiên đã thu hồi
+  async logoutAll({ userId, currentSessionId, keepCurrent, meta }) {
+    const count = await SessionService.revokeAllOf(userId, {
+      exceptSessionId: keepCurrent ? currentSessionId : undefined,
+    });
+    await SecurityLogService.record({
+      eventType: "session_revoked",
+      userId,
+      meta,
+      success: true,
+      metadata: { count, keepCurrent },
+    });
+    return count;
   },
 
   // Đổi mật khẩu sau khi kiểm tra mật khẩu cũ và ghi sự kiện bảo mật
-  async changePassword({ userId, oldPassword, newPassword, meta }) {
+  async changePassword({ userId, oldPassword, newPassword, currentSessionId, meta }) {
     assertString(oldPassword, "Old password and new password are required");
     assertString(newPassword, "Old password and new password are required");
     assertPassword(newPassword, "New password");
@@ -216,6 +243,7 @@ export const AuthService = {
 
     const hashed = await bcrypt.hash(newPassword, await bcrypt.genSalt(10));
     await UserRepository.updatePassword(user._id, hashed);
+    await SessionService.revokeAllOf(user._id, { exceptSessionId: currentSessionId });
     await SecurityLogService.record({
       eventType: "password_changed",
       userId: user._id,

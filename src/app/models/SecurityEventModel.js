@@ -20,6 +20,8 @@ const securityEventSchema = new mongoose.Schema(
         "account_locked",
         "account_unlocked",
         "suspicious_activity",
+        "session_revoked",
+        "token_reuse_detected",
       ],
     },
     userId: {

@@ -71,6 +71,11 @@ export const UserRepository = {
     return toPlain(await UserModel.findById(id));
   },
 
+  // Vô hiệu hóa mọi refresh token JWT cũ đã cấp cho người dùng tính đến lúc này
+  async invalidateLegacyTokens(id) {
+    await UserModel.updateOne({ _id: id }, { tokensValidAfter: new Date() });
+  },
+
   // Kiểm tra email đã có người dùng hay chưa
   async existsByEmail(email) {
     return Boolean(await UserModel.findOne({ email }).select("_id").lean());

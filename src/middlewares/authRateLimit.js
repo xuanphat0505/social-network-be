@@ -15,6 +15,7 @@ const byEmail = (max, windowMinutes, message) =>
 
 export const loginIpLimiter = byIp(20, 15, "Too many login attempts, please try again later");
 export const loginEmailLimiter = byEmail(10, 15, "Too many login attempts, please try again later");
+export const refreshIpLimiter = byIp(60, 15, "Too many refresh attempts, please try again later");
 export const registerLimiter = byIp(10, 60, "Too many registrations, please try again later");
 export const otpCheckLimiter = byEmail(10, 15, "Too many verification attempts, please try again later");
 export const otpSendLimiter = byEmail(3, 15, "Too many code requests, please try again later");

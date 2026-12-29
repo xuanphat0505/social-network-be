@@ -37,7 +37,7 @@ export const SessionRepository = {
   findByUser(userId) {
     return SessionModel.find({ userId })
       .sort({ lastUsedAt: -1 })
-      .select("_id userAgent ipAddress createdAt lastUsedAt")
+      .select("_id userAgent ipAddress city countryCode createdAt lastUsedAt")
       .lean();
   },
 

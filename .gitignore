@@ -18,4 +18,5 @@ package-lock.json
 firebase-service-account.json
 
 plans
+data
 ngrok.yml

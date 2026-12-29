@@ -1,5 +1,10 @@
+import { escapeHtml } from "../utils/escapeHtml.js";
 // Email templates for authentication
+// Email cảnh báo đăng nhập, mọi giá trị chèn vào đều được escape vì IP và thiết bị do client gửi lên
 export const getLoginAlertTemplate = (loginTime, ipAddress, userAgent) => {
+  const safeTime = escapeHtml(loginTime);
+  const safeIp = escapeHtml(ipAddress);
+  const safeAgent = escapeHtml(userAgent);
   return `
     <!DOCTYPE html>
     <html lang="en">
@@ -126,15 +131,15 @@ export const getLoginAlertTemplate = (loginTime, ipAddress, userAgent) => {
           <div class="info-grid">
             <div class="info-item">
               <span class="info-label">🕐 Login Time</span>
-              <span class="info-value">${loginTime}</span>
+              <span class="info-value">${safeTime}</span>
             </div>
             <div class="info-item">
               <span class="info-label">🌐 IP Address</span>
-              <span class="info-value">${ipAddress}</span>
+              <span class="info-value">${safeIp}</span>
             </div>
             <div class="info-item">
               <span class="info-label">💻 Device</span>
-              <span class="info-value">${userAgent}</span>
+              <span class="info-value">${safeAgent}</span>
             </div>
           </div>
           

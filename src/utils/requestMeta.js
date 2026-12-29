@@ -4,5 +4,4 @@ import { getClientIP } from "../app/helpers/securityEventLogger.js";
 export const getRequestMeta = (req) => ({
   ipAddress: getClientIP(req),
   userAgent: req.headers["user-agent"],
-  forwardedIp: (req.headers["x-forwarded-for"] || req.ip || "").toString(),
 });

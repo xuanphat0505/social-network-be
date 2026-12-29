@@ -1,4 +1,5 @@
 import { SecurityEventRepository } from "../../repositories/SecurityEventRepository.js";
+import { GeoIpService } from "../../services/GeoIpService.js";
 
 export const logSecurityEvent = async (eventData) => {
   try {
@@ -20,32 +21,15 @@ export const logSecurityEvent = async (eventData) => {
   }
 };
 
-/**
- * Get client IP address from request
- * @param {Object} req - Express request object
- * @returns {string} IP address
- */
-export const getClientIP = (req) => {
-  return (
-    req.headers["x-forwarded-for"]?.split(",")[0] ||
-    req.headers["x-real-ip"] ||
-    req.connection?.remoteAddress ||
-    req.socket?.remoteAddress ||
-    "unknown"
-  );
-};
+// Lấy IP client từ req.ip, Express tự bỏ qua phần X-Forwarded-For do client giả theo cấu hình trust proxy
+export const getClientIP = (req) => req.ip || req.socket?.remoteAddress || "unknown";
 
-/**
- * Get basic location from IP (placeholder - in production, use a geolocation service)
- * @param {string} ipAddress - IP address
- * @returns {Object} Location data
- */
+// Tra vị trí từ IP cho nhật ký bảo mật, country là mã quốc gia; không tra được thì để null
 export const getLocationFromIP = async (ipAddress) => {
-  // TODO: Integrate with a geolocation service like ipapi.co or MaxMind
-  // For now, return basic structure
+  const location = await GeoIpService.lookup(ipAddress);
   return {
-    country: "Unknown",
-    city: "Unknown",
+    country: location?.countryCode || null,
+    city: location?.city || null,
     coordinates: {
       lat: null,
       lon: null,

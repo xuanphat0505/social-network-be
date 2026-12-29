@@ -8,6 +8,7 @@ import { SessionRepository } from "../../repositories/SessionRepository.js";
 import { UserRepository } from "../../repositories/UserRepository.js";
 import { disconnectSessions } from "../../socket/sessionSockets.js";
 import { AppError } from "../../utils/AppError.js";
+import { GeoIpService } from "../GeoIpService.js";
 import { SecurityLogService } from "../SecurityLogService.js";
 import { TokenService } from "./TokenService.js";
 
@@ -26,6 +27,7 @@ const expiryFrom = (now) => new Date(now.getTime() + SESSION_TTL_MS);
 const start = async (user, { deviceId, meta, legacyTokenHash }) => {
   const refreshToken = TokenService.generateRefreshToken();
   const now = new Date();
+  const location = await GeoIpService.lookup(meta?.ipAddress);
   const session = await SessionRepository.create({
     userId: user._id,
     refreshTokenHash: TokenService.hashRefreshToken(refreshToken),
@@ -33,6 +35,8 @@ const start = async (user, { deviceId, meta, legacyTokenHash }) => {
     deviceId: clip(deviceId),
     userAgent: clip(meta?.userAgent),
     ipAddress: clip(meta?.ipAddress),
+    city: clip(location?.city),
+    countryCode: clip(location?.countryCode),
     lastUsedAt: now,
     expiresAt: expiryFrom(now),
   });
@@ -187,6 +191,8 @@ export const SessionService = {
       id: String(session._id),
       userAgent: session.userAgent,
       ipAddress: session.ipAddress,
+      city: session.city || "",
+      countryCode: session.countryCode || "",
       createdAt: session.createdAt,
       lastUsedAt: session.lastUsedAt,
       isCurrent: String(session._id) === String(currentSessionId),

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "nodemon src/index.js",
+    "geoip:update": "node scripts/updateGeoIp.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "author": "",
@@ -21,6 +22,7 @@
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.2",
     "livekit-server-sdk": "^2.21.0",
+    "maxmind": "^5.1.1",
     "mongoose": "^8.17.0",
     "multer": "^2.0.2",
     "multer-storage-cloudinary": "^4.0.0",

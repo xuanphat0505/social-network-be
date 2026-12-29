@@ -14,6 +14,8 @@ import { OtpService } from "./OtpService.js";
 import { SessionService } from "./SessionService.js";
 import { TokenService } from "./TokenService.js";
 
+const ALERT_USER_AGENT_MAX_LENGTH = 200;
+
 const hasText = (value) => typeof value === "string" && value.trim().length > 0;
 
 // Lấy người dùng theo id hoặc ném lỗi 404
@@ -25,9 +27,9 @@ const getUserOrFail = async (userId) => {
 
 // Gửi email cảnh báo đăng nhập, không chờ kết quả và bỏ qua lỗi gửi
 const sendLoginAlertEmail = (meta, toEmail) => {
-  const userAgent = meta.userAgent || "Unknown device";
+  const userAgent = (meta.userAgent || "Unknown device").slice(0, ALERT_USER_AGENT_MAX_LENGTH);
   const loginTime = new Date().toLocaleString();
-  const html = getLoginAlertTemplate(loginTime, meta.forwardedIp, userAgent);
+  const html = getLoginAlertTemplate(loginTime, meta.ipAddress, userAgent);
   sendMail(toEmail, "🔐 Login Alert - Your account was accessed", html).catch(() => {});
 };
 

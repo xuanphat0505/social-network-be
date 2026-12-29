@@ -13,6 +13,9 @@ const SessionSchema = new mongoose.Schema(
     deviceId: { type: String, default: "" },
     userAgent: { type: String, default: "" },
     ipAddress: { type: String, default: "" },
+    // Vị trí gần đúng tra từ IP lúc đăng nhập, rỗng khi không tra được
+    city: { type: String, default: "" },
+    countryCode: { type: String, default: "" },
     lastUsedAt: { type: Date, required: true },
     expiresAt: { type: Date, required: true },
   },

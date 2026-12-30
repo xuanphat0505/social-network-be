@@ -122,6 +122,12 @@ const UserSchema = new mongoose.Schema(
       emailNotifications: { type: Boolean, default: true },
       pushNotifications: { type: Boolean, default: true },
     },
+    // Quyền riêng tư với người khác, tách khỏi preferences (thông báo); mặc định bật để tài khoản cũ giữ nguyên hành vi
+    privacy: {
+      showOnlineStatus: { type: Boolean, default: true },
+      showLastSeen: { type: Boolean, default: true },
+      showReadReceipts: { type: Boolean, default: true },
+    },
     role: {
       type: String,
       enum: ["user", "admin"],

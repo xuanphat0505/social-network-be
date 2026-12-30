@@ -3,6 +3,7 @@ import UserModel from "../models/UserModel.js";
 import crypto from "crypto";
 import { isBlockedBetween } from "../../utils/chatAccess.js";
 import { isDoNotDisturb } from "../../utils/presence.js";
+import { canShowReadReceipts, toViewerMessage } from "../../utils/messageReceipts.js";
 import { sendPushNotification } from "../helpers/fcmHelper.js";
 
 import {
@@ -76,6 +77,10 @@ const decryptMessage = (encryptedText) => {
     return encryptedText;
   }
 };
+
+// Người dùng có đang bật xác nhận đã đọc hay không, dùng khi cần che isRead của tin họ gửi
+const loadShowsReceipts = async (userId) =>
+  canShowReadReceipts(await UserModel.findById(userId).select("privacy").lean());
 
 // Giới hạn độ dài tin nhắn, số tin mỗi trang lịch sử và độ dài từ khóa tìm kiếm và cảm xúc
 const MAX_MESSAGE_LENGTH = 4000;
@@ -280,12 +285,13 @@ export const getMessage = async (req, res) => {
 
   try {
     // Kiểm tra người gửi
-    const sender = await UserModel.findById(userId).select("_id");
+    const sender = await UserModel.findById(userId).select("_id privacy");
     if (!sender) {
       return res
         .status(404)
         .json({ success: false, message: "Sender not found" });
     }
+    const showsReceipts = canShowReadReceipts(sender);
 
     // Kiểm tra người nhận
     const receiver = await UserModel.findById(receiverId).select("_id");
@@ -333,7 +339,7 @@ export const getMessage = async (req, res) => {
       const showAvatar =
         !next || next.senderId._id.toString() !== m.senderId._id.toString();
       return {
-        ...m,
+        ...toViewerMessage(m, userId, showsReceipts),
         showAvatar,
         content: m.content ? decryptMessage(m.content) : null,
       };
@@ -410,7 +416,7 @@ export const recentChatList = async (req, res) => {
       ).length;
 
       return {
-        ...chat,
+        ...toViewerMessage(chat, userId, canShowReadReceipts(user)),
         content: chat.content ? decryptMessage(chat.content) : null, // Giải mã content cho chat list
         unreadCount, // thêm số tin chưa đọc
       };
@@ -440,11 +446,12 @@ export const reactMessage = async (req, res) => {
   }
 
   try {
-    const user = await UserModel.findById(userId).select("_id username avatar");
+    const user = await UserModel.findById(userId).select("_id username avatar privacy");
     if (!user)
       return res
         .status(404)
         .json({ success: false, message: "User not found" });
+    const showsReceipts = canShowReadReceipts(user);
 
     const message = await MessageModel.findById(messageId);
     if (!message)
@@ -497,7 +504,7 @@ export const reactMessage = async (req, res) => {
       return res.status(200).json({
         success: true,
         message: "Reaction removed",
-        data: updated,
+        data: toViewerMessage(updated, userId, showsReceipts),
       });
     }
 
@@ -533,7 +540,7 @@ export const reactMessage = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Reaction added successfully",
-      data: updated,
+      data: toViewerMessage(updated, userId, showsReceipts),
     });
   } catch (error) {
     return res.status(500).json({
@@ -597,18 +604,23 @@ export const readMessage = async (req, res) => {
       });
     }
 
-    // 📌 Cập nhật tất cả tin nhắn chưa đọc từ sender → đã đọc
+    // 📌 Cập nhật tất cả tin nhắn chưa đọc từ sender → đã đọc; luôn đặt isRead để đếm tin chưa đọc đúng, còn receiptHidden ghi nhớ người đọc đã tắt xác nhận để che với người gửi
+    const readerShowsReceipts = canShowReadReceipts(user);
     const readResult = await MessageModel.updateMany(
       {
         senderId: senderId,
         receiverId: userId,
         isRead: false,
       },
-      { $set: { isRead: true } },
+      { $set: { isRead: true, receiptHidden: !readerShowsReceipts } },
     );
 
-    // Báo cho người gửi biết tin của họ đã được đọc (chỉ khi thật sự có tin đổi trạng thái)
-    if (readResult.modifiedCount > 0) {
+    // Báo cho người gửi biết tin của họ đã được đọc, chỉ khi có tin đổi trạng thái và cả hai bên đều bật xác nhận đã đọc
+    if (
+      readResult.modifiedCount > 0 &&
+      readerShowsReceipts &&
+      canShowReadReceipts(sender)
+    ) {
       emitReadMessages(req.app.get("io"), senderId, {
         readerId: userId.toString(),
         readAt: new Date().toISOString(),
@@ -676,7 +688,7 @@ export const revokeMessageForSelf = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Message hidden for you",
-      data: updatedMessage,
+      data: toViewerMessage(updatedMessage, userId, await loadShowsReceipts(userId)),
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -763,7 +775,7 @@ export const revokeMessageForBoth = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Message revoked for both",
-      data: message,
+      data: toViewerMessage(message, userId, await loadShowsReceipts(userId)),
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -987,7 +999,7 @@ export const pinnedMessage = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: message,
+      data: toViewerMessage(message, userId, canShowReadReceipts(sender)),
       message: message.isPinned
         ? "Message pinned successfully"
         : "Message unpinned successfully",

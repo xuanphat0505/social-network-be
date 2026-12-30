@@ -12,7 +12,7 @@ const PRIVATE_FIELDS = new Set([
 ]);
 
 // Các trường hồ sơ được phép cho người khác trong danh bạ xem
-const PUBLIC_PROFILE_FIELDS = ["_id", "username", "email", "avatar", "location", "slogan", "status", "lastSeenAt"];
+const PUBLIC_PROFILE_FIELDS = ["_id", "username", "email", "avatar", "location", "slogan", "status"];
 
 // Chỉ giữ các trường công khai của một người dùng, dùng khi trả hồ sơ cho người khác để không lộ danh bạ, danh sách chặn hay cờ bảo mật
 export const pickPublicProfile = (user) =>

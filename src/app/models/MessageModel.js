@@ -36,6 +36,8 @@ const messageSchema = new mongoose.Schema(
     files: [fileSchema],
     callData: callDataSchema,
     isRead: { type: Boolean, default: false },
+    // Người đọc đã tắt xác nhận đã đọc khi đọc tin này nên người gửi không được thấy; chỉ dùng nội bộ, không trả cho client
+    receiptHidden: { type: Boolean, default: false },
     isRevoked: { type: Boolean, default: false },
     isPinned: { type: Boolean, default: false },
     deletedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'users' }],

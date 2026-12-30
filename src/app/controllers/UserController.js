@@ -20,6 +20,12 @@ export const changeStatus = async (req, res) => {
   return res.status(200).json({ success: true, data });
 };
 
+// Cập nhật quyền riêng tư của chính mình
+export const updatePrivacy = async (req, res) => {
+  const data = await UserService.updatePrivacy(req.user._id, req.body);
+  return res.status(200).json({ success: true, message: "Privacy updated successfully", data });
+};
+
 // Đổi ảnh đại diện từ tệp tải lên hoặc đường dẫn có sẵn
 export const updateAvatar = async (req, res) => {
   const avatarUrl = req.file ? req.file.path : req.body.avatar;

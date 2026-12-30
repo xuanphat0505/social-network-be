@@ -48,7 +48,7 @@ const buildAdminQuery = ({ search, status, role }) => {
 
 // Các trường hồ sơ trả về cho chính người dùng, không có thông tin nhạy cảm
 const PROFILE_FIELDS =
-  "_id email username code avatar location slogan status role is2FAEnabled isDeviceVerificationEnabled isLoginAlertEnabled preferences presencePreference lastSeenAt blockedUsers createdAt updatedAt";
+  "_id email username code avatar location slogan status role is2FAEnabled isDeviceVerificationEnabled isLoginAlertEnabled preferences privacy presencePreference lastSeenAt blockedUsers createdAt updatedAt";
 const PROFILE_KEYS = PROFILE_FIELDS.split(" ");
 
 // Giữ lại đúng các khóa cho phép, phòng khi giá trị mặc định của schema thêm trường khác vào
@@ -199,7 +199,7 @@ export const UserRepository = {
 
   // Lấy thông tin hiện diện hiện tại của người dùng cùng danh sách bạn bè để báo trạng thái
   async findPresence(id) {
-    return toPlain(await UserModel.findById(id).select("_id username avatar status presencePreference contacts"));
+    return toPlain(await UserModel.findById(id).select("_id username avatar status presencePreference privacy contacts"));
   },
 
   // Đặt trạng thái bạn bè nhìn thấy khi kết nối hoặc ngắt kết nối socket; có truyền lựa chọn thì lưu luôn, chỉ trả các trường cần phát cho bạn bè
@@ -229,6 +229,12 @@ export const UserRepository = {
   // Đổi lựa chọn hiện diện cùng trạng thái bạn bè nhìn thấy và kiểm tra giá trị theo schema
   updatePresence(id, { presencePreference, status }) {
     return updateAndReturn(id, { presencePreference, status }, { runValidators: true });
+  },
+
+  // Cập nhật từng khóa quyền riêng tư được gửi lên, các khóa khác giữ nguyên, trả về người dùng sau khi cập nhật
+  updatePrivacy(id, patch) {
+    const set = Object.fromEntries(Object.entries(patch).map(([key, value]) => [`privacy.${key}`, value]));
+    return updateAndReturn(id, { $set: set }, { runValidators: true });
   },
 
   // Đổi ảnh đại diện

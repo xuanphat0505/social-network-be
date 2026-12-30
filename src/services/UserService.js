@@ -5,14 +5,11 @@ import { getIo } from "../socket/ioInstance.js";
 import { generateUniqueCode } from "../app/helpers/generateCode.js";
 import { AppError } from "../utils/AppError.js";
 import { PRESENCE_PREFERENCES, resolvePreference, visibleStatus } from "../utils/presence.js";
+import { notifyFriendsOfStatus } from "../utils/presenceNotifier.js";
+import { pickPrivacyPatch, resolvePrivacy } from "../utils/privacy.js";
 import { omitPrivateFields, pickPublicProfile } from "../utils/sanitizeUser.js";
 import { onlineUsers } from "../socket/onlineUsers.js";
-import {
-  emitBlockedByUser,
-  emitChangedStatus,
-  emitFriendOnline,
-  emitUnBlockedByUser,
-} from "../utils/socket.js";
+import { emitBlockedByUser, emitUnBlockedByUser } from "../utils/socket.js";
 
 const SEARCH_RESULT_LIMIT = 10;
 const MIN_SEARCH_LENGTH = 3;
@@ -39,17 +36,35 @@ export const UserService = {
   // Đổi lựa chọn hiện diện của mình; bạn bè chỉ nhận trạng thái nhìn thấy được (đang ẩn hoặc không kết nối thì là offline), không bao giờ nhận lựa chọn thô
   async changeStatus(userId, preference) {
     if (!PRESENCE_PREFERENCES.includes(preference)) throw new AppError(400, "Invalid status");
-    const status = visibleStatus(preference, onlineUsers.has(userId.toString()));
+    const current = orFail(await UserRepository.findPresence(userId), 401);
+    const status = visibleStatus(
+      preference,
+      onlineUsers.has(userId.toString()),
+      resolvePrivacy(current).showOnlineStatus,
+    );
     const user = omitPrivateFields(orFail(await UserRepository.updatePresence(userId, { presencePreference: preference, status }), 401));
-    const io = getIo();
-    if (Array.isArray(user.contacts) && user.contacts.length > 0) {
-      const publicInfo = { _id: user._id, username: user.username, avatar: user.avatar, status };
-      user.contacts.forEach((contactId) => {
-        emitChangedStatus(io, contactId.toString(), { userId, status });
-        emitFriendOnline(io, contactId.toString(), publicInfo);
-      });
-    }
+    notifyFriendsOfStatus(getIo(), user, status);
     return user;
+  },
+
+  // Cập nhật quyền riêng tư theo từng khóa; đổi công tắc trạng thái hoạt động thì tính lại trạng thái bạn bè thấy và báo ngay nếu có thay đổi, trả về quyền riêng tư đầy đủ sau khi cập nhật
+  async updatePrivacy(userId, body) {
+    const patch = pickPrivacyPatch(body);
+    const user = orFail(await UserRepository.updatePrivacy(userId, patch), 401);
+    const privacy = resolvePrivacy(user);
+
+    if ("showOnlineStatus" in patch) {
+      const status = visibleStatus(
+        resolvePreference(user),
+        onlineUsers.has(userId.toString()),
+        privacy.showOnlineStatus,
+      );
+      if (status !== user.status) {
+        const updated = orFail(await UserRepository.setPresence(userId, status), 401);
+        notifyFriendsOfStatus(getIo(), updated, status);
+      }
+    }
+    return privacy;
   },
 
   // Đổi ảnh đại diện, trả về đường dẫn mới

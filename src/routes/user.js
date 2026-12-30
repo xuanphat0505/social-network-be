@@ -3,6 +3,7 @@ import {
   getMe,
   updateInfo,
   changeStatus,
+  updatePrivacy,
   updateAvatar,
   getAvailableFriends,
   getReceiverFriend,
@@ -36,6 +37,7 @@ const router = express.Router();
 router.get("/me", verifyToken, getMe);
 router.get("/friends", verifyToken, getAvailableFriends);
 router.put("/change", verifyToken, changeStatus);
+router.put("/privacy", verifyToken, updatePrivacy);
 router.post("/toggle2fa", verifyToken, toggle2FA);
 router.post(
   "/toggle-device-verification",

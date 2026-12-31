@@ -4,8 +4,12 @@ const fileSchema = new mongoose.Schema(
   {
     originalName: { type: String },
     fileUrl: { type: String },
-    type: { type: String, enum: ['image', 'file'] },
+    type: { type: String, enum: ['image', 'file', 'audio'] },
     sizeMB: { type: Number },
+    // Thời lượng tin thoại tính bằng giây do client đếm, chỉ có ở tệp âm thanh
+    durationSec: { type: Number },
+    // Các cột sóng âm của tin thoại, mỗi giá trị 0 đến 100, dùng để vẽ hình sóng
+    waveform: { type: [Number], default: undefined },
   },
   { _id: false }
 );
@@ -31,7 +35,7 @@ const messageSchema = new mongoose.Schema(
   {
     senderId: { type: mongoose.Schema.Types.ObjectId, ref: 'users', required: true },
     receiverId: { type: mongoose.Schema.Types.ObjectId, ref: 'users', required: true },
-    type: { type: String, enum: ['text', 'image', 'file', 'call'], default: 'text' },
+    type: { type: String, enum: ['text', 'image', 'file', 'audio', 'call'], default: 'text' },
     content: { type: String }, // đã mã hóa
     files: [fileSchema],
     callData: callDataSchema,

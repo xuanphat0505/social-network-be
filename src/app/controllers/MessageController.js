@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { isBlockedBetween } from "../../utils/chatAccess.js";
 import { isDoNotDisturb } from "../../utils/presence.js";
 import { canShowReadReceipts, toViewerMessage } from "../../utils/messageReceipts.js";
+import { MAX_AUDIO_DURATION_SEC, MAX_WAVEFORM_POINTS, getFileKind, getMessageType, parseAudioDuration, parseWaveform } from "../../utils/messageFiles.js";
 import { sendPushNotification } from "../helpers/fcmHelper.js";
 
 import {
@@ -158,14 +159,31 @@ export const sendMessage = async (req, res) => {
     // 4. Xử lý file upload (nếu có)
     let filesData = [];
     if (req.files && req.files.length > 0) {
+      const durationSec = parseAudioDuration(req.body.durationSec);
+      if (durationSec === null) {
+        return res.status(400).json({
+          success: false,
+          message: `durationSec must be a number between 0 and ${MAX_AUDIO_DURATION_SEC}`,
+        });
+      }
+      const waveform = parseWaveform(req.body.waveform);
+      if (waveform === null) {
+        return res.status(400).json({
+          success: false,
+          message: `waveform must be a JSON array of 1 to ${MAX_WAVEFORM_POINTS} numbers between 0 and 100`,
+        });
+      }
       filesData = req.files.map((file) => {
-        const isImage = file.mimetype.startsWith("image/");
         const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+        const type = getFileKind(file.mimetype);
         return {
           originalName: file.originalname,
           fileUrl: file.path,
-          type: isImage ? "image" : "file",
+          type,
           sizeMB: Number(sizeMB),
+          // Thời lượng chỉ gắn cho tin thoại gồm đúng một tệp âm thanh
+          ...(type === "audio" && req.files.length === 1 && durationSec !== undefined ? { durationSec } : {}),
+          ...(type === "audio" && req.files.length === 1 && waveform !== undefined ? { waveform } : {}),
         };
       });
     }
@@ -179,11 +197,7 @@ export const sendMessage = async (req, res) => {
     }
 
     // 6. Xác định type của message từ tệp đính kèm, không nhận type do client gửi để không giả tin cuộc gọi
-    const messageType = filesData.length
-      ? filesData.every((f) => f.type === "image")
-        ? "image"
-        : "file"
-      : "text";
+    const messageType = getMessageType(filesData);
 
     // 7. Thực hiện các truy vấn phụ trợ song song: 
     // Lấy tin nhắn cuối để check showAvatar và đếm unreadCount
@@ -256,7 +270,7 @@ export const sendMessage = async (req, res) => {
     if (!isDoNotDisturb(receiver)) {
       sendPushNotification(receiverId, {
         title: sender.username,
-        body: content || (filesData.length > 0 ? "Đã gửi tệp đính kèm" : "Tin nhắn mới"),
+        body: content || (messageType === "audio" ? "Tin nhắn thoại" : filesData.length > 0 ? "Đã gửi tệp đính kèm" : "Tin nhắn mới"),
         data: {
           type: "new_message",
           senderId: userId.toString(),

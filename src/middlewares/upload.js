@@ -10,11 +10,13 @@ const storage = new CloudinaryStorage({
   cloudinary,
   params: async (req, file) => {
     const isImage = file.mimetype.startsWith("image/");
-    // Tên tệp trên Cloudinary là chuỗi ngẫu nhiên để không ghi đè tệp người khác, tệp thô giữ đuôi mở rộng để tải về đúng loại
-    const extension = isImage ? "" : path.extname(file.originalname).toLowerCase();
+    const isAudio = file.mimetype.startsWith("audio/");
+    // Tên tệp trên Cloudinary là chuỗi ngẫu nhiên để không ghi đè tệp người khác, tệp thô giữ đuôi mở rộng để tải về đúng loại, ảnh và âm thanh để Cloudinary tự giữ định dạng
+    const extension = isImage || isAudio ? "" : path.extname(file.originalname).toLowerCase();
     return {
       folder: "chat_files",
-      resource_type: isImage ? "image" : "raw",
+      // Cloudinary xếp âm thanh vào nhóm video, tải lên dạng raw thì không phát được trực tiếp
+      resource_type: isImage ? "image" : isAudio ? "video" : "raw",
       public_id: `${crypto.randomUUID()}${extension}`,
     };
   },
@@ -54,6 +56,9 @@ const ALLOWED_CHAT_MIME_TYPES = new Set([
   "text/plain",
   "application/zip",
   "application/x-zip-compressed",
+  "audio/webm",
+  "audio/ogg",
+  "audio/mp4",
 ]);
 
 const chatUpload = multer({

@@ -9,7 +9,6 @@ import {
   getReceiverFriend,
   regenerateCode,
   blockUser,
-  toggle2FA,
   toggleDeviceVerification,
   toggleLoginAlert,
   searchUsers,
@@ -29,7 +28,8 @@ import {
   getPreferences,
   updatePreferences,
 } from "../app/controllers/PreferencesController.js";
-import { verifyToken, verifyAdmin } from "../middlewares/verify.js";
+import { verifyToken, verifyLiveToken, verifyAdmin } from "../middlewares/verify.js";
+import { reauthLimiter } from "../middlewares/authRateLimit.js";
 import { upload, avatarUpload } from "../middlewares/upload.js";
 
 const router = express.Router();
@@ -38,13 +38,13 @@ router.get("/me", verifyToken, getMe);
 router.get("/friends", verifyToken, getAvailableFriends);
 router.put("/change", verifyToken, changeStatus);
 router.put("/privacy", verifyToken, updatePrivacy);
-router.post("/toggle2fa", verifyToken, toggle2FA);
 router.post(
   "/toggle-device-verification",
-  verifyToken,
+  verifyLiveToken,
+  reauthLimiter,
   toggleDeviceVerification,
 );
-router.post("/toggle-login-alert", verifyToken, toggleLoginAlert);
+router.post("/toggle-login-alert", verifyLiveToken, reauthLimiter, toggleLoginAlert);
 router.put("/update/info", verifyToken, updateInfo);
 router.put(
   "/update/avatar",

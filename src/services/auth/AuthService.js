@@ -10,11 +10,14 @@ import { assertEmail, assertPassword, assertString } from "../../utils/validator
 import { sendMail } from "../MailService.js";
 import { SecurityLogService } from "../SecurityLogService.js";
 import { getLoginAlertTemplate } from "../TemplateEmail.js";
-import { OtpService } from "./OtpService.js";
+import { OTP_PURPOSES, OtpService } from "./OtpService.js";
 import { SessionService } from "./SessionService.js";
 import { TokenService } from "./TokenService.js";
 
 const ALERT_USER_AGENT_MAX_LENGTH = 200;
+
+// Một thông báo chung cho sai email và sai mật khẩu, không cho dò email nào đã có tài khoản
+const INVALID_CREDENTIALS_MESSAGE = "Email or password is incorrect";
 
 const hasText = (value) => typeof value === "string" && value.trim().length > 0;
 
@@ -85,7 +88,7 @@ const completeLogin = async (user, { deviceId, clearOtp, notifications, meta }) 
 
 // Tạo OTP đăng nhập, gửi email (không chờ) và trả thông tin để client hiện bước nhập mã
 const startOtpChallenge = async (user) => {
-  const { code, expiresAt } = await OtpService.issue(user._id, LOGIN_OTP_TTL_MS);
+  const { code, expiresAt } = await OtpService.issue(user, LOGIN_OTP_TTL_MS, OTP_PURPOSES.login);
   OtpService.send(user.email, "Your Login Verification Code", code).catch((error) => {
     console.error("Failed to send OTP email:", error);
   });
@@ -94,6 +97,7 @@ const startOtpChallenge = async (user) => {
     message: "Verification code sent to your email",
     email: user.email,
     expiresAt,
+    challengeToken: TokenService.generateOtpChallenge(user._id),
   };
 };
 
@@ -132,11 +136,11 @@ export const AuthService = {
     const user = await UserRepository.findByEmail(email, { notifications: true });
     if (!user) {
       await logFailedLogin(email, null, meta, "User not found");
-      throw new AppError(400, "User not found");
+      throw new AppError(400, INVALID_CREDENTIALS_MESSAGE);
     }
     if (!(await bcrypt.compare(password, user.password))) {
       await logFailedLogin(email, user, meta, "Invalid password");
-      throw new AppError(400, "Password is incorrect");
+      throw new AppError(400, INVALID_CREDENTIALS_MESSAGE);
     }
 
     const requiresOtp = needsOtp(user, deviceId);
@@ -159,13 +163,13 @@ export const AuthService = {
     return { requires2FA: false, refreshToken: session.refreshToken, data: session.data };
   },
 
-  // Hoàn tất đăng nhập bằng mã OTP đã nhận qua email
-  async checkOtp({ email, otp, deviceId, meta }) {
-    assertString(email, "Email and OTP are required");
-    assertString(otp, "Email and OTP are required");
+  // Hoàn tất đăng nhập bằng mã OTP đã nhận qua email; userId lấy từ token xác minh OTP đã qua bước mật khẩu
+  async checkOtp({ userId, otp, deviceId, meta }) {
+    assertString(otp, "Verification code is required");
 
-    const user = await UserRepository.findByEmail(email);
+    const user = await UserRepository.findById(userId);
     if (!user) throw new AppError(404, "User not found");
+    if (!needsOtp(user, deviceId)) throw new AppError(400, "Verification code is not required for this account");
     await OtpService.assertLoginOtp(user, otp);
 
     const session = await completeLogin(user, { deviceId, clearOtp: true, notifications: false, meta });
@@ -173,18 +177,17 @@ export const AuthService = {
     return { refreshToken: session.refreshToken, data: session.data };
   },
 
-  // Gửi lại OTP, chỉ dùng được khi tài khoản bật 2FA
-  async resendOtp(email) {
-    assertString(email, "Email is required");
-    const user = await UserRepository.findByEmail(email);
+  // Gửi lại OTP đăng nhập, chỉ dùng được khi tài khoản bật 2FA hoặc xác minh thiết bị; trả thêm token xác minh mới để làm mới thời hạn
+  async resendOtp(userId) {
+    const user = await UserRepository.findById(userId);
     if (!user) throw new AppError(404, "User not found");
-    if (!user.is2FAEnabled) {
+    if (!user.is2FAEnabled && !user.isDeviceVerificationEnabled) {
       throw new AppError(400, "Two-Factor Authentication is not enabled for this account");
     }
 
-    const { code, expiresAt } = await OtpService.issue(user._id, LOGIN_OTP_TTL_MS);
+    const { code, expiresAt } = await OtpService.issue(user, LOGIN_OTP_TTL_MS, OTP_PURPOSES.login);
     await OtpService.send(user.email, "Your New Login Verification Code", code, true);
-    return { expiresAt };
+    return { expiresAt, challengeToken: TokenService.generateOtpChallenge(user._id) };
   },
 
   // Cấp access token mới từ refresh token trong cookie, refreshToken trả về là null khi cookie hiện tại vẫn dùng tiếp được

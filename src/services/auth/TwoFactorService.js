@@ -2,8 +2,10 @@ import { ENABLE_2FA_OTP_TTL_MS } from "../../config/auth.js";
 import { UserRepository } from "../../repositories/UserRepository.js";
 import { AppError } from "../../utils/AppError.js";
 import { SecurityLogService } from "../SecurityLogService.js";
-import { OtpService, safeEqual } from "./OtpService.js";
+import { OtpService } from "./OtpService.js";
 import { assertString } from "../../utils/validators.js";
+import { OTP_PURPOSES } from "./OtpService.js";
+import { ReauthService } from "./ReauthService.js";
 
 // Lấy người dùng theo id hoặc ném lỗi 404
 const getUserOrFail = async (userId) => {
@@ -19,7 +21,7 @@ export const TwoFactorService = {
     const user = await getUserOrFail(userId);
     if (user.is2FAEnabled) throw new AppError(400, "2FA is already enabled");
 
-    const { code } = await OtpService.issue(user._id, ENABLE_2FA_OTP_TTL_MS);
+    const { code } = await OtpService.issue(user, ENABLE_2FA_OTP_TTL_MS, OTP_PURPOSES.enable2fa);
     await OtpService.send(user.email, "🔐 Enable 2FA - Verification Code", code);
     return { email: user.email };
   },
@@ -29,11 +31,11 @@ export const TwoFactorService = {
     assertString(code, "Verification code is required");
     const user = await getUserOrFail(userId);
 
-    if (!user.tempOTP || new Date() > user.otpExpiresAt) {
+    if (!user.tempOTP || user.otpPurpose !== OTP_PURPOSES.enable2fa || new Date() > user.otpExpiresAt) {
       throw new AppError(400, "OTP has expired. Please request a new one.");
     }
     OtpService.assertAttemptsLeft(user);
-    if (!safeEqual(user.tempOTP, code)) await OtpService.failAttempt(user, 401);
+    if (!OtpService.matches(user, code)) await OtpService.failAttempt(user, 401);
 
     await UserRepository.enableTwoFactor(user._id);
     await SecurityLogService.record({
@@ -45,10 +47,11 @@ export const TwoFactorService = {
     });
   },
 
-  // Tắt 2FA và ghi sự kiện bảo mật
-  async disable(userId, meta) {
+  // Tắt 2FA sau khi xác nhận lại mật khẩu, rồi ghi sự kiện bảo mật; danh sách thiết bị tin cậy bị xóa
+  async disable(userId, password, meta) {
     const user = await getUserOrFail(userId);
     if (!user.is2FAEnabled) throw new AppError(400, "2FA is not enabled");
+    await ReauthService.assertPassword(user, password);
 
     await UserRepository.disableTwoFactor(user._id);
     await SecurityLogService.record({

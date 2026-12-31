@@ -18,7 +18,7 @@ const withNotifications = (query, enabled) =>
 // Dịch các thay đổi theo ý nghĩa nghiệp vụ sang câu lệnh cập nhật của Mongo
 const buildLoginUpdate = ({ clearOtp, trustDeviceId, markFirstLoginDone }) => {
   const update = {};
-  if (clearOtp) update.$unset = { tempOTP: "", otpExpiresAt: "" };
+  if (clearOtp) update.$unset = { tempOTP: "", otpExpiresAt: "", otpPurpose: "", otpLastFailAt: "" };
   if (trustDeviceId) update.$addToSet = { trustedDevices: trustDeviceId };
   if (markFirstLoginDone || clearOtp) {
     update.$set = {
@@ -98,17 +98,20 @@ export const UserRepository = {
     return toPlain(user);
   },
 
-  // Lưu mã OTP tạm và thời điểm hết hạn
-  async saveOtp(id, { code, expiresAt }) {
+  // Lưu mã OTP tạm cùng thời điểm hết hạn và mục đích sử dụng
+  async saveOtp(id, { code, expiresAt, purpose }) {
     await UserModel.updateOne(
       { _id: id },
-      { tempOTP: code, otpExpiresAt: expiresAt, otpAttempts: 0 },
+      { tempOTP: code, otpExpiresAt: expiresAt, otpPurpose: purpose },
     );
   },
 
-  // Tăng số lần nhập sai OTP đăng nhập
-  async incrementOtpAttempts(id) {
-    await UserModel.updateOne({ _id: id }, { $inc: { otpAttempts: 1 } });
+  // Ghi một lần nhập sai OTP và thời điểm sai; restart là true khi lần sai trước đã ngoài cửa sổ nên bắt đầu đếm lại từ một
+  async recordOtpFailure(id, { restart }) {
+    const update = restart
+      ? { $set: { otpAttempts: 1, otpLastFailAt: new Date() } }
+      : { $inc: { otpAttempts: 1 }, $set: { otpLastFailAt: new Date() } };
+    await UserModel.updateOne({ _id: id }, update);
   },
 
   // Lưu mã băm của OTP đặt lại mật khẩu cùng hạn dùng và đặt lại số lần thử
@@ -159,15 +162,30 @@ export const UserRepository = {
   async enableTwoFactor(id) {
     await UserModel.updateOne(
       { _id: id },
-      { is2FAEnabled: true, tempOTP: null, otpExpiresAt: null, otpAttempts: 0 },
+      {
+        is2FAEnabled: true,
+        tempOTP: null,
+        otpExpiresAt: null,
+        otpPurpose: null,
+        otpAttempts: 0,
+        otpLastFailAt: null,
+      },
     );
   },
 
-  // Tắt 2FA và xóa OTP tạm
+  // Tắt 2FA, xóa OTP tạm và danh sách thiết bị tin cậy
   async disableTwoFactor(id) {
     await UserModel.updateOne(
       { _id: id },
-      { is2FAEnabled: false, tempOTP: null, otpExpiresAt: null, otpAttempts: 0 },
+      {
+        is2FAEnabled: false,
+        tempOTP: null,
+        otpExpiresAt: null,
+        otpPurpose: null,
+        otpAttempts: 0,
+        otpLastFailAt: null,
+        trustedDevices: [],
+      },
     );
   },
 
@@ -257,17 +275,10 @@ export const UserRepository = {
     await UserModel.updateOne({ _id: id }, { $pull: { blockedUsers: targetId } });
   },
 
-  // Bật hoặc tắt 2FA, khi tắt thì xóa luôn OTP tạm
-  setTwoFactorEnabled(id, enabled) {
-    const update = enabled
-      ? { $set: { is2FAEnabled: true } }
-      : { $set: { is2FAEnabled: false }, $unset: { tempOTP: "", otpExpiresAt: "" } };
-    return updateAndReturn(id, update);
-  },
-
-  // Bật hoặc tắt xác minh thiết bị
+  // Bật hoặc tắt xác minh thiết bị, khi tắt thì xóa luôn danh sách thiết bị tin cậy
   setDeviceVerification(id, enabled) {
-    return updateAndReturn(id, { $set: { isDeviceVerificationEnabled: enabled } });
+    const set = { isDeviceVerificationEnabled: enabled, ...(!enabled && { trustedDevices: [] }) };
+    return updateAndReturn(id, { $set: set });
   },
 
   // Bật hoặc tắt cảnh báo đăng nhập

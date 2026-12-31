@@ -22,6 +22,8 @@ const securityEventSchema = new mongoose.Schema(
         "suspicious_activity",
         "session_revoked",
         "token_reuse_detected",
+        "device_verification_changed",
+        "login_alert_changed",
       ],
     },
     userId: {

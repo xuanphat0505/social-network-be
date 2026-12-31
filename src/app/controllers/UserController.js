@@ -1,5 +1,6 @@
 import { UserService } from "../../services/UserService.js";
 import { AppError } from "../../utils/AppError.js";
+import { getRequestMeta } from "../../utils/requestMeta.js";
 
 // Lấy hồ sơ của người dùng đang đăng nhập
 export const getMe = async (req, res) => {
@@ -66,21 +67,10 @@ export const blockUser = async (req, res, next) => {
   }
 };
 
-// Bật hoặc tắt 2FA
-export const toggle2FA = async (req, res) => {
-  const { enable } = req.body;
-  const data = await UserService.setTwoFactor(req.user._id, enable);
-  return res.status(200).json({
-    success: true,
-    message: `Two-Factor Authentication ${enable ? "enabled" : "disabled"} successfully`,
-    data,
-  });
-};
-
 // Bật hoặc tắt xác minh thiết bị
 export const toggleDeviceVerification = async (req, res) => {
   const { enable } = req.body;
-  const data = await UserService.setDeviceVerification(req.user._id, enable);
+  const data = await UserService.setDeviceVerification(req.user._id, req.body, getRequestMeta(req));
   return res.status(200).json({
     success: true,
     message: `Device Verification ${enable ? "enabled" : "disabled"} successfully`,
@@ -91,7 +81,7 @@ export const toggleDeviceVerification = async (req, res) => {
 // Bật hoặc tắt cảnh báo đăng nhập
 export const toggleLoginAlert = async (req, res) => {
   const { enable } = req.body;
-  const data = await UserService.setLoginAlert(req.user._id, enable);
+  const data = await UserService.setLoginAlert(req.user._id, req.body, getRequestMeta(req));
   return res.status(200).json({
     success: true,
     message: `Login Alerts ${enable ? "enabled" : "disabled"} successfully`,

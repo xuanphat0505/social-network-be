@@ -1,6 +1,9 @@
 // Thời hạn token, phiên và OTP, cùng tùy chọn cookie của refresh token
 export const ACCESS_TOKEN_TTL = "15m";
 
+// Thời hạn của phiên xác minh OTP sau khi đã đúng mật khẩu, đủ cho vài lần gửi lại mã
+export const OTP_CHALLENGE_TTL = "10m";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Phiên đăng nhập sống 30 ngày kể từ lần dùng cuối
@@ -21,6 +24,9 @@ export const RESET_PASSWORD_OTP_TTL_MS = 10 * 60 * 1000;
 
 // Số lần nhập sai OTP tối đa trước khi phải xin mã mới
 export const MAX_OTP_ATTEMPTS = 5;
+
+// Khoảng thời gian tính số lần nhập sai và khóa xin hoặc nhập mã khi đã sai quá giới hạn; lần sai cuối cũ hơn mốc này thì đếm lại từ đầu
+export const OTP_LOCK_WINDOW_MS = 15 * 60 * 1000;
 
 export const MIN_PASSWORD_LENGTH = 6;
 

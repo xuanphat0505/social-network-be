@@ -8,6 +8,9 @@ import { PRESENCE_PREFERENCES, resolvePreference, visibleStatus } from "../utils
 import { notifyFriendsOfStatus } from "../utils/presenceNotifier.js";
 import { pickPrivacyPatch, resolvePrivacy } from "../utils/privacy.js";
 import { omitPrivateFields, pickPublicProfile } from "../utils/sanitizeUser.js";
+import { ReauthService } from "./auth/ReauthService.js";
+import { SecurityLogService } from "./SecurityLogService.js";
+import { assertBoolean } from "../utils/validators.js";
 import { onlineUsers } from "../socket/onlineUsers.js";
 import { emitBlockedByUser, emitUnBlockedByUser } from "../utils/socket.js";
 
@@ -138,19 +141,36 @@ export const UserService = {
     return { blocked: true };
   },
 
-  // Bật hoặc tắt 2FA trực tiếp
-  async setTwoFactor(userId, enable) {
-    return omitPrivateFields(orFail(await UserRepository.setTwoFactorEnabled(userId, enable)));
+  // Bật hoặc tắt xác minh thiết bị; tắt thì phải nhập lại mật khẩu và danh sách thiết bị tin cậy bị xóa
+  async setDeviceVerification(userId, { enable, password }, meta) {
+    assertBoolean(enable, "enable must be a boolean");
+    if (!enable) await ReauthService.assertPassword(orFail(await UserRepository.findById(userId)), password);
+    const user = omitPrivateFields(orFail(await UserRepository.setDeviceVerification(userId, enable)));
+    await SecurityLogService.record({
+      eventType: "device_verification_changed",
+      userId,
+      email: user.email,
+      meta,
+      success: true,
+      metadata: { enabled: enable },
+    });
+    return user;
   },
 
-  // Bật hoặc tắt xác minh thiết bị
-  async setDeviceVerification(userId, enable) {
-    return omitPrivateFields(orFail(await UserRepository.setDeviceVerification(userId, enable)));
-  },
-
-  // Bật hoặc tắt cảnh báo đăng nhập
-  async setLoginAlert(userId, enable) {
-    return omitPrivateFields(orFail(await UserRepository.setLoginAlert(userId, enable)));
+  // Bật hoặc tắt cảnh báo đăng nhập; tắt thì phải nhập lại mật khẩu
+  async setLoginAlert(userId, { enable, password }, meta) {
+    assertBoolean(enable, "enable must be a boolean");
+    if (!enable) await ReauthService.assertPassword(orFail(await UserRepository.findById(userId)), password);
+    const user = omitPrivateFields(orFail(await UserRepository.setLoginAlert(userId, enable)));
+    await SecurityLogService.record({
+      eventType: "login_alert_changed",
+      userId,
+      email: user.email,
+      meta,
+      success: true,
+      metadata: { enabled: enable },
+    });
+    return user;
   },
 
   // Tìm người dùng khác theo tên (tối thiểu vài ký tự), không lộ email và mã, kèm trạng thái bạn bè hoặc đang chờ lời mời

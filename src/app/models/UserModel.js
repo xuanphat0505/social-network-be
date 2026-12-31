@@ -89,9 +89,20 @@ const UserSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Mục đích của OTP đang lưu, để mã bật 2FA không dùng được cho đăng nhập và ngược lại
+    otpPurpose: {
+      type: String,
+      enum: ["login", "enable2fa"],
+      default: null,
+    },
     otpAttempts: {
       type: Number,
       default: 0,
+    },
+    // Thời điểm nhập sai OTP gần nhất, dùng để đếm lần sai theo cửa sổ thời gian chứ không đặt lại mỗi lần xin mã mới
+    otpLastFailAt: {
+      type: Date,
+      default: null,
     },
     resetPasswordOtpHash: {
       type: String,

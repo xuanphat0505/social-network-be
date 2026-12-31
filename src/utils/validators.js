@@ -25,6 +25,11 @@ export const assertPassword = (value, label = "Password") => {
   }
 };
 
+// Bắt buộc là boolean thật, chặn chuỗi hoặc số bị coi là truthy
+export const assertBoolean = (value, message) => {
+  if (typeof value !== "boolean") throw new AppError(400, message);
+};
+
 const OBJECT_ID_PATTERN = /^[a-f\d]{24}$/i;
 
 // Bắt buộc là chuỗi id Mongo hợp lệ, chặn id sai định dạng và object dùng để tấn công truy vấn

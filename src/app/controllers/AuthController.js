@@ -15,8 +15,10 @@ export const register = async (req, res) => {
 export const login = async (req, res) => {
   const result = await AuthService.login({ ...req.body, meta: getRequestMeta(req) });
   if (result.requires2FA) {
-    const { message, email, expiresAt } = result;
-    return res.status(200).json({ success: true, message, requires2FA: true, email, expiresAt });
+    const { message, email, expiresAt, challengeToken } = result;
+    return res
+      .status(200)
+      .json({ success: true, message, requires2FA: true, email, expiresAt, challengeToken });
   }
   setRefreshTokenCookie(res, result.refreshToken);
   return res.status(200).json({ success: true, message: "Login successfully", data: result.data });
@@ -38,17 +40,25 @@ export const refreshToken = async (req, res) => {
 
 // Hoàn tất đăng nhập bằng mã OTP
 export const checkOTP = async (req, res) => {
-  const result = await AuthService.checkOtp({ ...req.body, meta: getRequestMeta(req) });
+  const result = await AuthService.checkOtp({
+    userId: req.otpChallenge.userId,
+    otp: req.body.otp,
+    deviceId: req.body.deviceId,
+    meta: getRequestMeta(req),
+  });
   setRefreshTokenCookie(res, result.refreshToken);
   return res.status(200).json({ success: true, message: "Login successfully", data: result.data });
 };
 
 // Gửi lại mã OTP
 export const resendOTP = async (req, res) => {
-  const { expiresAt } = await AuthService.resendOtp(req.body.email);
-  return res
-    .status(200)
-    .json({ success: true, message: "New verification code sent to your email", expiresAt });
+  const { expiresAt, challengeToken } = await AuthService.resendOtp(req.otpChallenge.userId);
+  return res.status(200).json({
+    success: true,
+    message: "New verification code sent to your email",
+    expiresAt,
+    challengeToken,
+  });
 };
 
 // Đổi mật khẩu
@@ -124,6 +134,6 @@ export const verify2FA = async (req, res) => {
 
 // Tắt 2FA
 export const disable2FA = async (req, res) => {
-  await TwoFactorService.disable(req.user._id, getRequestMeta(req));
+  await TwoFactorService.disable(req.user._id, req.body?.password, getRequestMeta(req));
   return res.status(200).json({ success: true, message: "2FA disabled successfully" });
 };

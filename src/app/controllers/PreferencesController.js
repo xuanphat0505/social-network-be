@@ -54,6 +54,15 @@ export const updatePreferences = async (req, res) => {
     const userId = req.user._id;
     const { emailNotifications, pushNotifications } = req.body;
 
+    // Chỉ nhận boolean, chặn chuỗi hoặc object bị coi là truthy
+    const isInvalid = (value) => value !== undefined && typeof value !== "boolean";
+    if (isInvalid(emailNotifications) || isInvalid(pushNotifications)) {
+      return res.status(400).json({
+        success: false,
+        message: "Preferences must be boolean values",
+      });
+    }
+
     const user = await UserModel.findById(userId);
 
     if (!user) {

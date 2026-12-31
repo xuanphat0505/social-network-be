@@ -4,6 +4,8 @@ const PRIVATE_FIELDS = new Set([
   "tempOTP",
   "otpExpiresAt",
   "otpAttempts",
+  "otpLastFailAt",
+  "otpPurpose",
   "resetPasswordOtpHash",
   "resetPasswordOtpExpiresAt",
   "resetPasswordOtpAttempts",

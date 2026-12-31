@@ -21,12 +21,17 @@ import {
   loginEmailLimiter,
   loginIpLimiter,
   otpCheckLimiter,
+  otpResendLimiter,
   otpSendIpLimiter,
   otpSendLimiter,
+  reauthLimiter,
   refreshIpLimiter,
   registerLimiter,
   resetPasswordLimiter,
+  twoFactorSetupLimiter,
+  twoFactorVerifyLimiter,
 } from "../middlewares/authRateLimit.js";
+import { requireOtpChallenge } from "../middlewares/otpChallenge.js";
 import { requireTrustedOrigin } from "../middlewares/trustedOrigin.js";
 import { verifyLiveToken } from "../middlewares/verify.js";
 
@@ -41,15 +46,15 @@ router.post("/logout", requireTrustedOrigin, logout);
 router.get("/sessions", verifyLiveToken, listSessions);
 router.delete("/sessions/:id", verifyLiveToken, revokeSession);
 router.post("/logout-all", verifyLiveToken, logoutAll);
-router.post("/check-otp", otpCheckLimiter, checkOTP);
-router.post("/resend-otp", otpSendIpLimiter, otpSendLimiter, resendOTP);
+router.post("/check-otp", requireOtpChallenge, otpCheckLimiter, checkOTP);
+router.post("/resend-otp", otpSendIpLimiter, requireOtpChallenge, otpResendLimiter, resendOTP);
 router.post("/forgot-password", otpSendIpLimiter, otpSendLimiter, forgotPassword);
 router.post("/reset-password", resetPasswordLimiter, resetPassword);
 
 // Password & 2FA Management
-router.post("/changePassword", verifyLiveToken, changePassword);
-router.post("/enable2FA", verifyLiveToken, enable2FA);
-router.post("/verify2FA", verifyLiveToken, verify2FA);
-router.post("/disable2FA", verifyLiveToken, disable2FA);
+router.post("/changePassword", verifyLiveToken, reauthLimiter, changePassword);
+router.post("/enable2FA", verifyLiveToken, twoFactorSetupLimiter, enable2FA);
+router.post("/verify2FA", verifyLiveToken, twoFactorVerifyLimiter, verify2FA);
+router.post("/disable2FA", verifyLiveToken, reauthLimiter, disable2FA);
 
 export default router;

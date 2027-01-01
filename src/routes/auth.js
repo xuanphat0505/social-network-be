@@ -3,6 +3,7 @@ import express from "express";
 import {
   register,
   login,
+  googleLogin,
   refreshToken,
   logout,
   checkOTP,
@@ -27,6 +28,7 @@ import {
   reauthLimiter,
   refreshIpLimiter,
   registerLimiter,
+  socialLoginLimiter,
   resetPasswordLimiter,
   twoFactorSetupLimiter,
   twoFactorVerifyLimiter,
@@ -39,6 +41,7 @@ const router = express.Router();
 
 router.post("/register", registerLimiter, register);
 router.post("/login", loginIpLimiter, loginEmailLimiter, login);
+router.post("/social/google", socialLoginLimiter, googleLogin);
 router.post("/refreshToken", requireTrustedOrigin, refreshIpLimiter, refreshToken);
 router.post("/logout", requireTrustedOrigin, logout);
 

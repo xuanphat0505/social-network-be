@@ -6,6 +6,10 @@ import { assertString } from "../../utils/validators.js";
 export const ReauthService = {
   // Bắt buộc người dùng đã tải có mật khẩu nhập vào khớp, sai thì ném lỗi 401
   async assertPassword(user, password) {
+    // Tài khoản chỉ có mạng xã hội chưa có mật khẩu để xác nhận, cần đặt mật khẩu bằng chức năng quên mật khẩu trước
+    if (!user.password) {
+      throw new AppError(400, "This account has no password. Use Forgot password to set one first");
+    }
     assertString(password, "Password is required");
     if (!(await bcrypt.compare(password, user.password))) {
       throw new AppError(401, "Password is incorrect");

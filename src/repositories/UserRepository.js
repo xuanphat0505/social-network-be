@@ -66,6 +66,43 @@ export const UserRepository = {
     return toPlain(await withNotifications(UserModel.findOne({ email }), notifications));
   },
 
+  // Chuyển quyền sở hữu tài khoản chưa xác minh email cho người đã chứng minh sở hữu email bằng nhà cung cấp: xóa mật khẩu, mã OTP, thiết bị tin cậy và các bảo mật cũ, gắn nhà cung cấp; trả về true nếu có thay đổi, admin và tài khoản đã xác minh không bao giờ bị chiếm
+  async claimUnverifiedAccount(id, provider, providerId) {
+    const result = await UserModel.updateOne(
+      { _id: id, emailVerified: { $ne: true }, role: { $ne: "admin" } },
+      {
+        $set: {
+          password: null,
+          emailVerified: true,
+          is2FAEnabled: false,
+          isDeviceVerificationEnabled: false,
+          isLoginAlertEnabled: false,
+          trustedDevices: [],
+          resetPasswordOtpAttempts: 0,
+        },
+        $unset: { tempOTP: "", otpExpiresAt: "", otpPurpose: "", otpLastFailAt: "", resetPasswordOtpHash: "", resetPasswordOtpExpiresAt: "" },
+        $push: { authProviders: { provider, providerId } },
+      },
+    );
+    return result.modifiedCount === 1;
+  },
+
+  // Tìm người dùng theo email không phân biệt hoa thường, vì email cũ có thể được lưu đúng như người dùng đã gõ
+  async findByEmailInsensitive(email) {
+    return toPlain(await UserModel.findOne({ email }).collation({ locale: "en", strength: 2 }));
+  },
+
+  // Tìm người dùng đã liên kết với một tài khoản mạng xã hội, có thể kèm danh sách thông báo đã populate
+  async findByProvider(provider, providerId, { notifications = false } = {}) {
+    const query = UserModel.findOne({ authProviders: { $elemMatch: { provider, providerId } } });
+    return toPlain(await withNotifications(query, notifications));
+  },
+
+  // Kiểm tra username đã có người dùng hay chưa
+  async existsByUsername(username) {
+    return Boolean(await UserModel.findOne({ username }).select("_id").lean());
+  },
+
   // Tìm người dùng theo id
   async findById(id) {
     return toPlain(await UserModel.findById(id));

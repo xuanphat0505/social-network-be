@@ -1,4 +1,5 @@
 import { AuthService } from "../../services/auth/AuthService.js";
+import { SocialAuthService } from "../../services/auth/SocialAuthService.js";
 import { PasswordResetService } from "../../services/auth/PasswordResetService.js";
 import { TwoFactorService } from "../../services/auth/TwoFactorService.js";
 import { REFRESH_COOKIE_NAME } from "../../config/auth.js";
@@ -11,9 +12,8 @@ export const register = async (req, res) => {
   return res.status(200).json({ success: true, message: "Register successfully", code });
 };
 
-// Đăng nhập, có thể trả yêu cầu nhập OTP thay vì dữ liệu phiên
-export const login = async (req, res) => {
-  const result = await AuthService.login({ ...req.body, meta: getRequestMeta(req) });
+// Trả kết quả đăng nhập: yêu cầu nhập OTP, hoặc đặt cookie refresh token rồi trả dữ liệu phiên
+const respondWithLogin = (res, result) => {
   if (result.requires2FA) {
     const { message, email, expiresAt, challengeToken } = result;
     return res
@@ -22,6 +22,22 @@ export const login = async (req, res) => {
   }
   setRefreshTokenCookie(res, result.refreshToken);
   return res.status(200).json({ success: true, message: "Login successfully", data: result.data });
+};
+
+// Đăng nhập, có thể trả yêu cầu nhập OTP thay vì dữ liệu phiên
+export const login = async (req, res) => {
+  const result = await AuthService.login({ ...req.body, meta: getRequestMeta(req) });
+  return respondWithLogin(res, result);
+};
+
+// Đăng nhập hoặc đăng ký bằng ID token của Google
+export const googleLogin = async (req, res) => {
+  const result = await SocialAuthService.loginWithGoogle({
+    idToken: req.body?.idToken,
+    deviceId: req.body?.deviceId,
+    meta: getRequestMeta(req),
+  });
+  return respondWithLogin(res, result);
 };
 
 // Đăng xuất: thu hồi phiên và xóa cookie refresh token

@@ -138,8 +138,9 @@ export const AuthService = {
       await logFailedLogin(email, null, meta, "User not found");
       throw new AppError(400, INVALID_CREDENTIALS_MESSAGE);
     }
-    if (!(await bcrypt.compare(password, user.password))) {
-      await logFailedLogin(email, user, meta, "Invalid password");
+    // Tài khoản chỉ có mạng xã hội chưa có mật khẩu, trả cùng lỗi chung để không lộ loại tài khoản
+    if (!user.password || !(await bcrypt.compare(password, user.password))) {
+      await logFailedLogin(email, user, meta, user.password ? "Invalid password" : "Account has no password");
       throw new AppError(400, INVALID_CREDENTIALS_MESSAGE);
     }
 
@@ -159,6 +160,24 @@ export const AuthService = {
       severity: "info",
       success: true,
       metadata: { firstLogin: session.isFirstLogin },
+    });
+    return { requires2FA: false, refreshToken: session.refreshToken, data: session.data };
+  },
+
+  // Đăng nhập cho người dùng mà nhà cung cấp bên ngoài đã xác thực danh tính: vẫn yêu cầu OTP khi bật 2FA hoặc xác minh thiết bị, còn lại tạo phiên ngay
+  async loginVerifiedUser({ user, deviceId, meta, provider }) {
+    if (needsOtp(user, deviceId)) return startOtpChallenge(user);
+
+    const session = await completeLogin(user, { deviceId, clearOtp: false, notifications: true, meta });
+    if (session.updated.isLoginAlertEnabled) sendLoginAlertEmail(meta, session.updated.email);
+    await SecurityLogService.record({
+      eventType: "login_success",
+      userId: user._id,
+      email: user.email,
+      meta,
+      severity: "info",
+      success: true,
+      metadata: { firstLogin: session.isFirstLogin, provider },
     });
     return { requires2FA: false, refreshToken: session.refreshToken, data: session.data };
   },
@@ -242,6 +261,10 @@ export const AuthService = {
     assertString(newPassword, "Old password and new password are required");
     assertPassword(newPassword, "New password");
     const user = await getUserOrFail(userId);
+    // Tài khoản mạng xã hội chưa có mật khẩu phải đặt lần đầu bằng quên mật khẩu để có bằng chứng quyền sở hữu email
+    if (!user.password) {
+      throw new AppError(400, "This account has no password. Use Forgot password to set one");
+    }
     if (!(await bcrypt.compare(oldPassword, user.password))) {
       throw new AppError(401, "Current password is incorrect");
     }

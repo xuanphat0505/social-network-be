@@ -12,9 +12,27 @@ const UserSchema = new mongoose.Schema(
       required: true,
       unique: true,
     },
+    // Tài khoản chỉ đăng nhập bằng mạng xã hội thì chưa có mật khẩu
     password: {
       type: String,
-      required: true,
+    },
+    // Các tài khoản mạng xã hội đã liên kết, providerId là id người dùng do nhà cung cấp cấp
+    authProviders: {
+      type: [
+        new mongoose.Schema(
+          {
+            provider: { type: String, enum: ["google"], required: true },
+            providerId: { type: String, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    // Email đã được nhà cung cấp xác minh, đăng ký bằng mật khẩu thì không có xác minh nên giữ false
+    emailVerified: {
+      type: Boolean,
+      default: false,
     },
     code: {
       type: String,
@@ -155,6 +173,11 @@ const UserSchema = new mongoose.Schema(
 );
 
 UserSchema.index({ status: 1 });
+// Mỗi tài khoản mạng xã hội chỉ gắn với một người dùng; điều kiện partial để người chưa liên kết không bị tính trùng
+UserSchema.index(
+  { "authProviders.provider": 1, "authProviders.providerId": 1 },
+  { unique: true, partialFilterExpression: { "authProviders.providerId": { $exists: true } } },
+);
 UserSchema.index({ lastSeenAt: -1 });
 
 const UserModel = mongoose.model("users", UserSchema);

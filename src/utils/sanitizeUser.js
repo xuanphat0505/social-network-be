@@ -1,6 +1,7 @@
 // Các trường không bao giờ được trả cho client hoặc gửi qua socket
 const PRIVATE_FIELDS = new Set([
   "password",
+  "authProviders",
   "tempOTP",
   "otpExpiresAt",
   "otpAttempts",

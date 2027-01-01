@@ -16,6 +16,7 @@ const byEmail = (max, windowMinutes, message) =>
 export const loginIpLimiter = byIp(20, 15, "Too many login attempts, please try again later");
 export const loginEmailLimiter = byEmail(10, 15, "Too many login attempts, please try again later");
 export const refreshIpLimiter = byIp(60, 15, "Too many refresh attempts, please try again later");
+export const socialLoginLimiter = byIp(20, 15, "Too many login attempts, please try again later");
 export const registerLimiter = byIp(10, 60, "Too many registrations, please try again later");
 // Theo người dùng trong token xác minh OTP, nên phải đặt sau requireOtpChallenge
 const byChallengeUser = (max, windowMinutes, message) =>

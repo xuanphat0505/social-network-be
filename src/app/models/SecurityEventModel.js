@@ -24,6 +24,9 @@ const securityEventSchema = new mongoose.Schema(
         "token_reuse_detected",
         "device_verification_changed",
         "login_alert_changed",
+        "social_account_created",
+        "social_account_claimed",
+        "social_login_failed",
       ],
     },
     userId: {
